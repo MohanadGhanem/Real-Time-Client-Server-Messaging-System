@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1220">
+  <title>Campus Chat · CSEN 503</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <section class="chat-card" aria-label="Campus Chat">
+      <header class="chat-head">
+        <div class="brand-mark" aria-hidden="true"><span>c</span><span class="brand-dot"></span></div>
+        <div class="brand-name"><div class="eyebrow">CSEN 503 · MILESTONE 1</div><h1>Campus Chat</h1><p>One room, two phones, one Java server</p></div>
+        <div id="connection" class="connection"><span class="status-dot"></span><span id="connection-text">Connecting</span></div>
+      </header>
+
+      <section class="user-setup">
+        <label for="username">Your name</label>
+        <input id="username" type="text" placeholder="e.g. Student A" maxlength="24" autocomplete="nickname">
+        <div class="hint">Open this page on two phones and choose different names.</div>
+      </section>
+
+      <div class="room-line"><span class="room-icon">#</span><span>General chat</span><span class="room-label">DEMO</span></div>
+
+      <section class="chat-log" id="chat-log" aria-label="Chat messages" aria-live="polite">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-symbol" aria-hidden="true">✳</div>
+          <strong>No messages yet</strong>
+          <p>Send the first message below. Everyone connected to this server will see it.</p>
+        </div>
+      </section>
+
+      <p id="error" class="error" role="alert" hidden></p>
+      <form id="compose-form" class="compose" autocomplete="off">
+        <label for="message" class="sr-only">Your message</label>
+        <input id="message" type="text" maxlength="500" placeholder="Write a message…" required>
+        <button id="send-button" type="submit" aria-label="Send message">
+          <span>Send</span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+      <footer>Starter demo · HTTP POST sends · HTTP GET checks for new messages</footer>
+    </section>
+  </main>
+</body>
+</html>
