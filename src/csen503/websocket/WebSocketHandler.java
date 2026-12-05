@@ -1,38 +1,108 @@
 package csen503.websocket;
 
+import csen503.model.ChatMessage;
+import csen503.service.ChatOperations;
 import io.javalin.config.JavalinConfig;
 
 /**
- * STUDENT 1 — Step 2: a working WebSocket echo endpoint at /ws.
+ * STUDENT 1 — Next milestone: multi-client WebSocket chat demo.
  *
- * This is deliberately NOT real chat yet:
- * - each client receives only an echo of its own text;
- * - no ChatService storage, private routing, or fan-out is performed here;
- * - no authentication or user mapping is implemented yet.
- * Next phase: add ConnectionManager and integrate ChatService.
+ * Connect at ws://HOST:8080/ws?name=Student%20A
+ * Send plain text ("Hello"). The server saves it via the EXISTING ChatService
+ * and broadcasts one JSON chat.message event to all live WebSocket clients.
+ *
+ * CAUTION: usernames are not authenticated, every WebSocket client joins one
+ * public demo conversation, and messages are still stored in memory.
+ * Private/group routing, login and offline synchronization come later.
  */
 public final class WebSocketHandler {
+    private final ChatOperations chat;
+    private final ConnectionManager connections;
+
+    public WebSocketHandler(ChatOperations chat, ConnectionManager connections) {
+        this.chat = chat;
+        this.connections = connections;
+    }
 
     public void register(JavalinConfig config) {
         config.routes.ws("/ws", ws -> {
             ws.onConnect(ctx -> {
-                System.out.println("[WebSocket] Client connected");
-                ctx.send("Connected to Java WebSocket server!");
+                String name = ctx.queryParam("name");
+                name = name == null ? "" : name.trim();
+                if (name.isEmpty() || name.length() > 24) {
+                    ctx.closeSession(1008, "Name must be 1-24 characters");
+                    return;
+                }
+
+                // Every connection gets a different ID, even with the same name.
+                // Save a sender bound to this client's WebSocket session.
+                connections.add(ctx.sessionId(), name, ctx::send);
+                System.out.printf("[WebSocket] %s connected (%d active)%n",
+                        name, connections.activeCount());
+                connections.sendTo(ctx.sessionId(), "{\"type\":\"system.ready\",\"text\":\"Connected to shared WebSocket demo\"}");
             });
 
             ws.onMessage(ctx -> {
-                String message = ctx.message();
-                System.out.println("[WebSocket] Received: " + message);
-                ctx.send("Server received: " + message);
+                ConnectionManager.Client client = connections.find(ctx.sessionId());
+                if (client == null) {
+                    ctx.send(errorEvent("Connection not registered"));
+                    return;
+                }
+                try {
+                    ChatMessage saved = chat.sendDemoMessage(client.displayName(), ctx.message());
+                    String event = chatEvent(saved);
+                    connections.broadcast(event);
+                    System.out.printf("[WebSocket] %s: %s (%d active)%n",
+                            saved.sender(), saved.text(), connections.activeCount());
+                } catch (IllegalArgumentException invalidMessage) {
+                    connections.sendTo(ctx.sessionId(), errorEvent(invalidMessage.getMessage()));
+                }
             });
 
             ws.onClose(ctx -> {
-                System.out.println("[WebSocket] Client disconnected");
+                connections.remove(ctx.sessionId());
+                System.out.printf("[WebSocket] Client disconnected (%d active)%n",
+                        connections.activeCount());
             });
 
             ws.onError(ctx -> {
-                System.err.println("[WebSocket] Connection error");
+                connections.remove(ctx.sessionId());
+                System.err.printf("[WebSocket] Connection error (%d active)%n",
+                        connections.activeCount());
             });
         });
+    }
+
+    /** A small, explicit JSON wire contract shared by all WebSocket clients. */
+    private static String chatEvent(ChatMessage message) {
+        return "{\"type\":\"chat.message\",\"message\":{"
+                + "\"id\":" + message.id()
+                + ",\"conversationId\":" + message.conversationId()
+                + ",\"sender\":" + jsonString(message.sender())
+                + ",\"text\":" + jsonString(message.text())
+                + ",\"createdAt\":" + jsonString(message.createdAt())
+                + "}}";
+    }
+
+    private static String errorEvent(String message) {
+        return "{\"type\":\"system.error\",\"text\":" + jsonString(message) + "}";
+    }
+
+    private static String jsonString(String value) {
+        StringBuilder out = new StringBuilder("\"");
+        for (char c : value.toCharArray()) {
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 32) out.append(String.format("\\u%04x", (int) c));
+                    else out.append(c);
+                }
+            }
+        }
+        return out.append('"').toString();
     }
 }
