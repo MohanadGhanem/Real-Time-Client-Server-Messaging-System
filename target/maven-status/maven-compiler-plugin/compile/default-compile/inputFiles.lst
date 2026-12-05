@@ -1,0 +1,13 @@
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\ArchitectureSelfTest.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\ConnectionManagerSelfTest.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\http\HttpApi.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\Main.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\model\ChatMessage.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\repository\InMemoryMessageRepository.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\repository\MessageRepository.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\service\ChatOperations.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\service\ChatService.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\service\GroupChatService.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\service\PendingGroupChatService.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\websocket\ConnectionManager.java
+C:\Users\Mohaned\Documents\Networks project\Real-Time-Client-Server-Messaging-System\src\csen503\websocket\WebSocketHandler.java
