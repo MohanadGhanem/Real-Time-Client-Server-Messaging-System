@@ -46,12 +46,19 @@
     const nameInput = document.querySelector('#name');
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     let socket;
+    let reconnectTimer = null;
+    let reconnectDelayMs = 1000;
+    let pageIsUnloading = false;
 
     function append(line) {
       log.textContent += line + '\n';
       log.scrollTop = log.scrollHeight;
     }
     function connect() {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       const nickname = nameInput.value.trim();
       if (!nickname || nickname.length > 24) {
         append('Enter a name (1 to 24 characters) before connecting.');
@@ -65,6 +72,7 @@
       current.onopen = () => {
         if (socket !== current) return;
         statusEl.textContent = 'Connected as ' + nickname;
+        reconnectDelayMs = 1000;
         send.disabled = false;
         append(`Connected to /ws as ${nickname}`);
       };
@@ -81,12 +89,20 @@
           append('Java: ' + event.data);
         }
       };
-      current.onerror = () => { if (socket === current) append('Connection error. Check Java terminal.'); };
-      current.onclose = () => {
+      current.onerror = () => {
+        if (socket === current) append('Connection error. Check the Java terminal for session ID and cause.');
+      };
+      current.onclose = event => {
         if (socket !== current) return;
         statusEl.textContent = 'Disconnected';
         send.disabled = true;
-        append('Connection closed');
+        append(`Connection closed (code ${event.code}, clean=${event.wasClean}, reason=${event.reason || 'none'})`);
+        if (!pageIsUnloading) {
+          const delay = reconnectDelayMs;
+          reconnectDelayMs = Math.min(reconnectDelayMs * 2, 15000);
+          append(`Will reconnect automatically in ${delay / 1000} seconds...`);
+          reconnectTimer = setTimeout(connect, delay);
+        }
       };
     }
     send.addEventListener('click', () => {
@@ -100,6 +116,10 @@
     input.addEventListener('keydown', event => { if (event.key === 'Enter') send.click(); });
     nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') connect(); });
     document.querySelector('#connect').addEventListener('click', connect);
+    window.addEventListener('pagehide', () => {
+      pageIsUnloading = true;
+      if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+    });
     connect();
   </script>
 </body>

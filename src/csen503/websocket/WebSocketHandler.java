@@ -37,8 +37,8 @@ public final class WebSocketHandler {
                 // Every connection gets a different ID, even with the same name.
                 // Save a sender bound to this client's WebSocket session.
                 connections.add(ctx.sessionId(), name, ctx::send);
-                System.out.printf("[WebSocket] %s connected (%d active)%n",
-                        name, connections.activeCount());
+                System.out.printf("[WebSocket] %s connected session=%s (%d active)%n",
+                        name, ctx.sessionId(), connections.activeCount());
                 connections.sendTo(ctx.sessionId(), "{\"type\":\"system.ready\",\"text\":\"Connected to shared WebSocket demo\"}");
             });
 
@@ -60,15 +60,22 @@ public final class WebSocketHandler {
             });
 
             ws.onClose(ctx -> {
-                connections.remove(ctx.sessionId());
-                System.out.printf("[WebSocket] Client disconnected (%d active)%n",
-                        connections.activeCount());
+                String sessionId = ctx.sessionId();
+                ConnectionManager.Client client = connections.find(sessionId);
+                String name = client == null ? "unregistered" : client.displayName();
+                connections.remove(sessionId);
+                System.out.printf(
+                        "[WebSocket] %s disconnected session=%s code=%d reason=%s (%d active)%n",
+                        name, sessionId, ctx.status(), ctx.reason(), connections.activeCount());
             });
 
             ws.onError(ctx -> {
-                connections.remove(ctx.sessionId());
-                System.err.printf("[WebSocket] Connection error (%d active)%n",
-                        connections.activeCount());
+                // An error callback does not necessarily mean the socket has closed.
+                // Let onClose remove it, or ConnectionManager remove it if a send fails.
+                // Otherwise a transient error can remove a still-connected client.
+                System.err.printf("[WebSocket] Connection error session=%s (%d tracked): %s%n",
+                        ctx.sessionId(), connections.activeCount(), ctx.error());
+                if (ctx.error() != null) ctx.error().printStackTrace(System.err);
             });
         });
     }
