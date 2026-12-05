@@ -1,9 +1,9 @@
 package csen503.http;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
+import io.javalin.config.JavalinConfig;
+import io.javalin.http.Context;
 
 import java.io.IOException;
 import java.net.URLDecoder;
@@ -14,139 +14,125 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * PHASE 1 HTTP adapter, preserving the exact old frontend API.
- * When WebSocket is added, both adapters will call the same ChatService.
+ * Regular HTTP adapter. Preserves the existing Step 1 frontend API exactly.
+ * Student 2 can add SSE routes in a DIFFERENT class without rewriting this one.
  */
 public final class HttpApi {
     private final ChatOperations chat;
 
-    public HttpApi(ChatOperations chat) { this.chat = chat; }
-
-    public void register(HttpServer server) {
-        server.createContext("/hello", this::hello);
-        server.createContext("/api/messages", this::messages);
-        server.createContext("/", this::frontend);
+    public HttpApi(ChatOperations chat) {
+        this.chat = chat;
     }
 
-    private void hello(HttpExchange x) throws IOException {
-        if (!x.getRequestMethod().equals("GET")) {
-            reply(x, 405, "Method not allowed", "text/plain; charset=UTF-8"); return;
-        }
-        reply(x, 200, "Hello from Java!", "text/plain; charset=UTF-8");
+    /** Javalin 7 requires registration inside Javalin.create(config -> {...}). */
+    public void register(JavalinConfig config) {
+        config.routes.get("/hello", ctx -> text(ctx, 200, "Hello from Java!"));
+        config.routes.get("/api/messages", this::listMessages);
+        config.routes.post("/api/messages", this::sendMessage);
+        config.routes.get("/", ctx -> serveFile(ctx, "index.html", "text/html; charset=UTF-8"));
+        config.routes.get("/index.html", ctx -> serveFile(ctx, "index.html", "text/html; charset=UTF-8"));
+        config.routes.get("/style.css", ctx -> serveFile(ctx, "style.css", "text/css; charset=UTF-8"));
+        config.routes.get("/app.js", ctx -> serveFile(ctx, "app.js", "text/javascript; charset=UTF-8"));
+        config.routes.get("/ws-test.html", ctx -> serveFile(ctx, "ws-test.html", "text/html; charset=UTF-8"));
     }
 
-    private void frontend(HttpExchange x) throws IOException {
-        if (!x.getRequestMethod().equals("GET")) {
-            reply(x, 405, "Method not allowed", "text/plain; charset=UTF-8"); return;
+    private static void serveFile(Context ctx, String filename, String type) throws IOException {
+        Path file = Path.of("frontend", filename);
+        if (!Files.isRegularFile(file)) {
+            text(ctx, 500, "Run the server from the project root (frontend/ missing)");
+            return;
         }
-        String path = x.getRequestURI().getPath();
-        String fileName;
-        String type;
-        switch (path) {
-            case "/", "/index.html" -> {fileName = "index.html"; type = "text/html; charset=UTF-8";}
-            case "/style.css" -> {fileName = "style.css"; type = "text/css; charset=UTF-8";}
-            case "/app.js" -> {fileName = "app.js"; type = "text/javascript; charset=UTF-8";}
-            default -> {reply(x, 404, "Not found", "text/plain; charset=UTF-8"); return;}
-        }
-        Path file = Path.of("frontend", fileName);
-        if (!Files.exists(file)) {
-            reply(x, 500, "Run the server from the project root (frontend/ missing)",
-                  "text/plain; charset=UTF-8"); return;
-        }
-        byte[] bytes = Files.readAllBytes(file);
-        x.getResponseHeaders().set("Content-Type", type);
-        x.getResponseHeaders().set("Cache-Control", "no-store");
-        x.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-        x.sendResponseHeaders(200, bytes.length);
-        try (var output = x.getResponseBody()) {output.write(bytes);}
+        noCache(ctx);
+        ctx.contentType(type);
+        ctx.result(Files.readString(file, StandardCharsets.UTF_8));
     }
 
-    private void messages(HttpExchange x) throws IOException {
-        if (!x.getRequestURI().getPath().equals("/api/messages")) {
-            reply(x, 404, "Not found", "text/plain; charset=UTF-8"); return;
+    private void listMessages(Context ctx) {
+        StringBuilder json = new StringBuilder("{\"messages\":[");
+        var stored = chat.demoHistory();
+        for (int i = 0; i < stored.size(); i++) {
+            if (i > 0) json.append(',');
+            ChatMessage m = stored.get(i);
+            json.append("{\"id\":").append(m.id())
+                .append(",\"sender\":\"").append(escapeJson(m.sender()))
+                .append("\",\"text\":\"").append(escapeJson(m.text()))
+                .append("\",\"createdAt\":\"").append(escapeJson(m.createdAt()))
+                .append("\"}");
         }
-        switch (x.getRequestMethod()) {
-            case "GET" -> {
-                StringBuilder json = new StringBuilder("{\"messages\":[");
-                var stored = chat.demoHistory();
-                for (int i = 0; i < stored.size(); i++) {
-                    if (i > 0) json.append(',');
-                    ChatMessage m = stored.get(i);
-                    json.append("{\"id\":").append(m.id())
-                        .append(",\"sender\":\"").append(jsonEscape(m.sender()))
-                        .append("\",\"text\":\"").append(jsonEscape(m.text()))
-                        .append("\",\"createdAt\":\"").append(jsonEscape(m.createdAt()))
-                        .append("\"}");
-                }
-                json.append("]}");
-                reply(x, 200, json.toString(), "application/json; charset=UTF-8");
-            }
-            case "POST" -> {
-                String contentType = x.getRequestHeaders().getFirst("Content-Type");
-                if (contentType == null || !contentType.toLowerCase().startsWith(
-                        "application/x-www-form-urlencoded")) {
-                    reply(x, 415, "Expected URL-encoded form data", "text/plain; charset=UTF-8");
-                    return;
-                }
-                byte[] body = x.getRequestBody().readNBytes(4097);
-                if (body.length > 4096) {
-                    reply(x, 413, "Request too large", "text/plain; charset=UTF-8"); return;
-                }
-                Map<String,String> fields = parseForm(new String(body, StandardCharsets.UTF_8));
-                try {
-                    ChatMessage saved = chat.sendDemoMessage(
-                        fields.getOrDefault("sender", ""), fields.getOrDefault("text", ""));
-                    System.out.printf("Received from %s: %s%n", saved.sender(), saved.text());
-                    reply(x, 201, "{\"saved\":true,\"id\":" + saved.id() + "}",
-                          "application/json; charset=UTF-8");
-                } catch (IllegalArgumentException e) {
-                    reply(x, 400, e.getMessage(), "text/plain; charset=UTF-8");
-                }
-            }
-            default -> {
-                x.getResponseHeaders().set("Allow", "GET, POST");
-                reply(x, 405, "Method not allowed", "text/plain; charset=UTF-8");
-            }
+        json.append("]}");
+        json(ctx, 200, json.toString());
+    }
+
+    private void sendMessage(Context ctx) {
+        // The old frontend sends an HTML form, NOT JSON. Preserve this contract.
+        String contentType = ctx.header("Content-Type");
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT)
+                .startsWith("application/x-www-form-urlencoded")) {
+            text(ctx, 415, "Expected URL-encoded form data");
+            return;
+        }
+        String body = ctx.body();
+        if (body.getBytes(StandardCharsets.UTF_8).length > 4096) {
+            text(ctx, 413, "Request too large");
+            return;
+        }
+        Map<String, String> fields = parseForm(body);
+        try {
+            ChatMessage saved = chat.sendDemoMessage(
+                    fields.getOrDefault("sender", ""), fields.getOrDefault("text", ""));
+            System.out.printf("Received from %s: %s%n", saved.sender(), saved.text());
+            json(ctx, 201, "{\"saved\":true,\"id\":" + saved.id() + "}");
+        } catch (IllegalArgumentException e) {
+            text(ctx, 400, e.getMessage());
         }
     }
 
     private static Map<String, String> parseForm(String raw) {
-        Map<String, String> params = new HashMap<>();
+        Map<String, String> fields = new HashMap<>();
         try {
             for (String item : raw.split("&")) {
-                String[] bits = item.split("=", 2);
-                if (bits.length == 2) params.put(
-                    URLDecoder.decode(bits[0], StandardCharsets.UTF_8),
-                    URLDecoder.decode(bits[1], StandardCharsets.UTF_8));
+                String[] parts = item.split("=", 2);
+                if (parts.length == 2) {
+                    fields.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+                               URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+                }
             }
-        } catch (IllegalArgumentException e) {return Map.of();}
-        return params;
+        } catch (IllegalArgumentException invalidPercentEncoding) {
+            return Map.of();
+        }
+        return fields;
     }
 
-    private static String jsonEscape(String s) {
-        StringBuilder b = new StringBuilder();
-        for (char c : s.toCharArray()) {
+    private static void noCache(Context ctx) {
+        ctx.header("Cache-Control", "no-store");
+        ctx.header("X-Content-Type-Options", "nosniff");
+    }
+
+    private static void text(Context ctx, int status, String value) {
+        noCache(ctx);
+        ctx.status(status).contentType("text/plain; charset=UTF-8").result(value);
+    }
+
+    private static void json(Context ctx, int status, String value) {
+        noCache(ctx);
+        ctx.status(status).contentType("application/json; charset=UTF-8").result(value);
+    }
+
+    private static String escapeJson(String text) {
+        StringBuilder result = new StringBuilder();
+        for (char c : text.toCharArray()) {
             switch (c) {
-                case '"' -> b.append("\\\"");
-                case '\\' -> b.append("\\\\");
-                case '\n' -> b.append("\\n");
-                case '\r' -> b.append("\\r");
-                case '\t' -> b.append("\\t");
+                case '"' -> result.append("\\\"");
+                case '\\' -> result.append("\\\\");
+                case '\n' -> result.append("\\n");
+                case '\r' -> result.append("\\r");
+                case '\t' -> result.append("\\t");
                 default -> {
-                    if (c < 32) b.append(String.format("\\u%04x", (int) c));
-                    else b.append(c);
+                    if (c < 32) result.append(String.format("\\u%04x", (int)c));
+                    else result.append(c);
                 }
             }
         }
-        return b.toString();
-    }
-
-    private static void reply(HttpExchange x, int code, String body, String contentType) throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        x.getResponseHeaders().set("Content-Type", contentType);
-        x.getResponseHeaders().set("Cache-Control", "no-store");
-        x.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-        x.sendResponseHeaders(code, bytes.length);
-        try (var output = x.getResponseBody()) {output.write(bytes);}
+        return result.toString();
     }
 }

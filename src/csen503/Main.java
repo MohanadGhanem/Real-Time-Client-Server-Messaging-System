@@ -1,42 +1,49 @@
 package csen503;
 
-import com.sun.net.httpserver.HttpServer;
 import csen503.http.HttpApi;
 import csen503.repository.InMemoryMessageRepository;
 import csen503.repository.MessageRepository;
 import csen503.service.ChatService;
 import csen503.service.GroupChatService;
 import csen503.service.PendingGroupChatService;
+import csen503.websocket.WebSocketHandler;
+import io.javalin.Javalin;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.util.concurrent.Executors;
-
-/** Student 1 owns this application entry point and server setup. */
+/**
+ * Student 1 owns server startup and shared-service wiring.
+ *
+ * Javalin 7 supports both regular HTTP routes and WebSocket routes in the SAME
+ * Java server on the SAME TCP port. Student 2 will later add SSE here too.
+ */
 public final class Main {
     private Main() {}
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
-        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid port");
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Port must be in range 1..65535");
+        }
 
-        // PHASE 1: in-memory storage; Student 4's Python service comes later.
+        // The working HTTP chat still uses temporary in-memory storage.
+        // Student 4's Python/SQLite service will replace this later.
         MessageRepository repository = new InMemoryMessageRepository();
-
-        // Student 3 later replaces this placeholder with GroupChatServiceImpl.
         GroupChatService groupChats = new PendingGroupChatService();
-
-        // These application services are independent of HTTP or WebSocket.
         ChatService chats = new ChatService(repository, groupChats);
 
-        // PHASE 1: HTTP + polling ONLY. WebSocket and SSE will be added later.
-        HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
-        new HttpApi(chats).register(server);
-        server.setExecutor(Executors.newCachedThreadPool());
-        server.start();
+        // Javalin 7: register ALL routes during creation, before start().
+        Javalin app = Javalin.create(config -> {
+            config.jetty.host = "0.0.0.0"; // allow phones on the same trusted LAN
+            new HttpApi(chats).register(config);           // Step 1 chat, unchanged API
+            new WebSocketHandler().register(config);       // Step 2 /ws echo endpoint
+            // Student 2 will later register HTTP + SSE routes here.
+        });
+        app.start(port);
 
-        System.out.println("Student 1 Phase 1 server started: http://localhost:" + port);
-        System.out.println("Phone: http://YOUR-LAPTOP-LAN-IP:" + port);
+        System.out.println("Java server started at http://localhost:" + port);
+        System.out.println("Chat (HTTP polling): http://localhost:" + port + "/");
+        System.out.println("WebSocket test page: http://localhost:" + port + "/ws-test.html");
+        System.out.println("WebSocket endpoint: ws://localhost:" + port + "/ws");
+        System.out.println("On a phone, replace localhost with your laptop LAN IPv4 address.");
         System.out.println("Press Ctrl+C to stop.");
     }
 }
