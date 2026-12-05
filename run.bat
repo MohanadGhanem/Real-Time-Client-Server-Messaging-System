@@ -1,9 +1,15 @@
 @echo off
 cd /d "%~dp0"
-if not exist out mkdir out
-javac --add-modules jdk.httpserver -sourcepath src -d out src\csen503\Main.java
+where mvn >nul 2>nul
 if errorlevel 1 (
-  echo Compilation failed. Make sure JDK 17+ is installed.
+  echo ERROR: Apache Maven is not installed or not on PATH.
+  echo Install Maven and JDK 17+, then reopen the terminal.
+  echo See README.md for setup instructions.
   exit /b 1
 )
-java --add-modules jdk.httpserver -cp out csen503.Main %*
+if "%~1"=="" (
+  call mvn -q compile exec:java -Dexec.mainClass=csen503.Main
+) else (
+  call mvn -q compile exec:java -Dexec.mainClass=csen503.Main "-Dexec.args=%~1"
+)
+exit /b %ERRORLEVEL%

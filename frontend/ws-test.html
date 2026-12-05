@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CSEN 503 — WebSocket Echo Test</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+    body { margin: 0; padding: 2rem 1rem; background: #101829; color: #e8edf8; }
+    main { max-width: 680px; margin: auto; }
+    .panel { border: 1px solid #526078; border-radius: 14px; padding: 1.5rem; background:#1b273c; }
+    h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+    p, small { color: #c6d1e4; }
+    #log { white-space: pre-wrap; background: #0d1624; min-height: 140px; padding: 1rem; border-radius: 8px; overflow-wrap: anywhere; }
+    .controls { display:flex; gap: .5rem; flex-wrap:wrap; margin: 1rem 0; }
+    input { flex: 1 1 190px; background: #fff; color: #162238; padding:.7rem; border-radius:8px; border:0; }
+    button { border: 0; border-radius:8px; padding:.75rem 1rem; font-weight:600; cursor:pointer; background:#34d399; color:#072b20; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    a { color:#93c5fd; }
+    .status { font-weight:600; }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1>WebSocket /ws — Echo Test</h1>
+    <p>Step 2: send text to Java and see Java reply over the same open WebSocket.</p>
+    <p>Connection: <span class="status" id="status">Connecting…</span></p>
+    <div class="controls">
+      <input id="message" maxlength="500" value="Hello" aria-label="WebSocket message">
+      <button id="send" type="button" disabled>Send over WebSocket</button>
+      <button id="reconnect" type="button">Reconnect</button>
+    </div>
+    <div id="log" role="log" aria-live="polite"></div>
+    <p><small>This is an echo test, not chat between phones. The main <a href="/">chat page</a> still uses HTTP POST + GET polling.</small></p>
+  </main>
+  <script>
+    const statusEl = document.querySelector('#status');
+    const log = document.querySelector('#log');
+    const send = document.querySelector('#send');
+    const input = document.querySelector('#message');
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    let socket;
+    function append(line) {
+      log.textContent += line + '\n';
+      log.scrollTop = log.scrollHeight;
+    }
+    function connect() {
+      if (socket) socket.close();
+      const current = new WebSocket(`${scheme}://${location.host}/ws`);
+      socket = current;
+      statusEl.textContent = 'Connecting…';
+      send.disabled = true;
+      current.onopen = () => {
+        if (socket !== current) return;
+        statusEl.textContent = 'Connected';
+        send.disabled = false;
+        append('Connected to /ws');
+      };
+      current.onmessage = event => { if (socket === current) append('Java → ' + event.data); };
+      current.onerror = () => { if (socket === current) append('Connection error. Check Java terminal.'); };
+      current.onclose = () => {
+        if (socket !== current) return;
+        statusEl.textContent = 'Disconnected';
+        send.disabled = true;
+        append('Connection closed');
+      };
+    }
+    send.addEventListener('click', () => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      const message = input.value;
+      if (!message.trim()) return;
+      socket.send(message);
+      append('You → ' + message);
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') send.click(); });
+    document.querySelector('#reconnect').addEventListener('click', connect);
+    connect();
+  </script>
+</body>
+</html>
