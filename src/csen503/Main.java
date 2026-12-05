@@ -7,6 +7,7 @@ import csen503.service.ChatService;
 import csen503.service.GroupChatService;
 import csen503.service.PendingGroupChatService;
 import csen503.websocket.WebSocketHandler;
+import csen503.websocket.ConnectionManager;
 import io.javalin.Javalin;
 
 /**
@@ -29,19 +30,20 @@ public final class Main {
         MessageRepository repository = new InMemoryMessageRepository();
         GroupChatService groupChats = new PendingGroupChatService();
         ChatService chats = new ChatService(repository, groupChats);
+        ConnectionManager connections = new ConnectionManager();
 
         // Javalin 7: register ALL routes during creation, before start().
         Javalin app = Javalin.create(config -> {
             config.jetty.host = "0.0.0.0"; // allow phones on the same trusted LAN
             new HttpApi(chats).register(config);           // Step 1 chat, unchanged API
-            new WebSocketHandler().register(config);       // Step 2 /ws echo endpoint
+            new WebSocketHandler(chats, connections).register(config); // multi-client WebSocket demo
             // Student 2 will later register HTTP + SSE routes here.
         });
         app.start(port);
 
         System.out.println("Java server started at http://localhost:" + port);
         System.out.println("Chat (HTTP polling): http://localhost:" + port + "/");
-        System.out.println("WebSocket test page: http://localhost:" + port + "/ws-test.html");
+        System.out.println("WebSocket multi-client demo: http://localhost:" + port + "/ws-test.html");
         System.out.println("WebSocket endpoint: ws://localhost:" + port + "/ws");
         System.out.println("On a phone, replace localhost with your laptop LAN IPv4 address.");
         System.out.println("Press Ctrl+C to stop.");
