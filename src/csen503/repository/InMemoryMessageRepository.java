@@ -31,7 +31,11 @@ public final class InMemoryMessageRepository implements MessageRepository {
         String key = conversationId + "|" + senderUserId + "|" + clientMessageId;
         ChatMessage existing = byClientId.get(key);
         if (existing != null) return new SaveResult(existing, false);
-        ChatMessage saved = save(conversationId, sender, text);
+        // Do NOT call the legacy save(): that constructor has no user or retry ID.
+        ChatMessage saved = new ChatMessage(
+            nextId++, conversationId, senderUserId, sender, text,
+            clientMessageId, Instant.now().toString());
+        messages.add(saved);
         byClientId.put(key, saved);
         return new SaveResult(saved, true);
     }
