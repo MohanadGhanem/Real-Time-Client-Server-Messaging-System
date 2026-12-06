@@ -19,9 +19,14 @@ import java.util.Map;
  */
 public final class HttpApi {
     private final ChatOperations chat;
-
+    private final SseHandler sse;
     public HttpApi(ChatOperations chat) {
+        this(chat, null);
+    }
+
+    public HttpApi(ChatOperations chat, SseHandler sse) {
         this.chat = chat;
+        this.sse = sse;
     }
 
     /** Javalin 7 requires registration inside Javalin.create(config -> {...}). */
@@ -80,6 +85,16 @@ public final class HttpApi {
         try {
             ChatMessage saved = chat.sendDemoMessage(
                     fields.getOrDefault("sender", ""), fields.getOrDefault("text", ""));
+            if (sse != null) {
+                sse.broadcast(
+                    "{\"id\":" + saved.id()
+                    + ",\"conversationId\":" + saved.conversationId()
+                    + ",\"sender\":\"" + escapeJson(saved.sender())
+                    + "\",\"text\":\"" + escapeJson(saved.text())
+                    + "\",\"createdAt\":\"" + escapeJson(saved.createdAt())
+                    + "\"}"
+                );
+            }
             System.out.printf("Received from %s: %s%n", saved.sender(), saved.text());
             json(ctx, 201, "{\"saved\":true,\"id\":" + saved.id() + "}");
         } catch (IllegalArgumentException e) {

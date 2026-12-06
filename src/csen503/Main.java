@@ -1,6 +1,7 @@
 package csen503;
 
 import csen503.http.HttpApi;
+import csen503.http.SseHandler;
 import csen503.repository.InMemoryMessageRepository;
 import csen503.repository.MessageRepository;
 import csen503.service.ChatService;
@@ -31,13 +32,14 @@ public final class Main {
         GroupChatService groupChats = new PendingGroupChatService();
         ChatService chats = new ChatService(repository, groupChats);
         ConnectionManager connections = new ConnectionManager();
+        SseHandler sse = new SseHandler();
 
         // Javalin 7: register ALL routes during creation, before start().
         Javalin app = Javalin.create(config -> {
-            config.jetty.host = "0.0.0.0"; // allow phones on the same trusted LAN
-            new HttpApi(chats).register(config);           // Step 1 chat, unchanged API
-            new WebSocketHandler(chats, connections).register(config); // multi-client WebSocket demo
-            // Student 2 will later register HTTP + SSE routes here.
+            config.jetty.host = "0.0.0.0";
+            new HttpApi(chats, sse).register(config);
+            new WebSocketHandler(chats, connections).register(config);
+            sse.register(config);
         });
         app.start(port);
 
