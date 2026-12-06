@@ -24,6 +24,12 @@
       <artifactId>slf4j-simple</artifactId>
       <version>2.0.17</version>
     </dependency>
+    <!-- Incoming WebSocket commands are JSON; use a real parser, not string splitting. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.22.3</version>
+    </dependency>
   </dependencies>
 
   <!-- Preserve the foundation's original src/csen503/ layout for minimal merge conflicts. -->

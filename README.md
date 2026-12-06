@@ -1,3 +1,18 @@
+# Student 1 — Step 4: Private + Group WebSocket Routing
+
+**New:** User-ID-to-session routing, private message delivery, Student 3 group
+live delivery, bounded asynchronous sends, and a three-browser test page.
+Existing HTTP endpoints and the old `/ws` public demo remain available.
+
+- Open **http://localhost:8080/ws-users-test.html** after running ` .\run.bat `.
+- Automated test (Windows): ` .\test-user-routing.bat ` (31 new checks).
+- Full manual test and JSON contract: [`docs/STUDENT1_STEP4_USER_ROUTING.md`](docs/STUDENT1_STEP4_USER_ROUTING.md).
+- **Security:** `/ws/user?userId=...` uses client-chosen TEST identities only;
+  real authentication from Student 4 is still required. Message and group
+  storage is still in memory.
+
+---
+
 # CSEN 503 — Student 1: Multi-client WebSocket milestone
 
 This is the **previous Student 1 Javalin foundation, edited in place** to add a connection manager and a working, multi-client **public-room WebSocket demonstration**. It does not replace the other students' services. It keeps all existing HTTP routes and the original Campus Chat frontend.
