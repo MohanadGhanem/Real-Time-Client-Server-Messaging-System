@@ -52,9 +52,10 @@ public final class HttpApi {
         config.routes.get("/style.css", ctx -> serveFile(ctx, "style.css", "text/css; charset=UTF-8"));
         config.routes.get("/app.js", ctx -> serveFile(ctx, "app.js", "text/javascript; charset=UTF-8"));
         config.routes.get("/ws-test.html", ctx -> serveFile(ctx, "ws-test.html", "text/html; charset=UTF-8"));
-        config.routes.get("/sse-test.html", ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/sse-test.html",ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));
-        config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html","text/html; charset=UTF-8"));
+        config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/ws-users-test.html",ctx -> serveFile(ctx, "ws-users-test.html", "text/html; charset=UTF-8"));
     }
 
     private static void serveFile(Context ctx, String filename, String type) throws IOException {
@@ -75,9 +76,14 @@ public final class HttpApi {
             if (i > 0) json.append(',');
             ChatMessage m = stored.get(i);
             json.append("{\"id\":").append(m.id())
+                .append(",\"conversationId\":").append(m.conversationId())
+                .append(",\"senderUserId\":").append(m.senderUserId())
                 .append(",\"sender\":\"").append(escapeJson(m.sender()))
                 .append("\",\"text\":\"").append(escapeJson(m.text()))
-                .append("\",\"createdAt\":\"").append(escapeJson(m.createdAt()))
+                .append("\",\"clientMessageId\":");
+            if (m.clientMessageId() == null) json.append("null");
+            else json.append('\"').append(escapeJson(m.clientMessageId())).append('\"');
+            json.append(",\"createdAt\":\"").append(escapeJson(m.createdAt()))
                 .append("\"}");
         }
         json.append("]}");

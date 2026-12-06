@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CSEN503 — Private &amp; Group WebSocket Test</title>
+<style>
+:root {font:16px system-ui,sans-serif;color-scheme:dark}
+body{background:#101829;color:#e7edf8;margin:0;padding:20px}main{max-width:880px;margin:auto}
+section{background:#1b273c;border:1px solid #53627e;border-radius:12px;padding:18px;margin:14px 0}
+h1{font-size:1.6rem}h2{font-size:1.1rem;margin:0 0 12px}
+p,small{color:#cad4e4;line-height:1.45}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:5px}
+input{box-sizing:border-box;width:100%;background:white;color:#162238;padding:10px;border-radius:6px;border:0}
+button{background:#34d399;color:#09251b;padding:11px 14px;font-weight:700;border:0;border-radius:7px;cursor:pointer;margin:8px 6px 0 0}
+button:disabled{opacity:.45;cursor:default}
+#events{background:#09111f;padding:12px;border-radius:7px;min-height:140px;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.warning{color:#ffdb80;font-weight:700}a{color:#9dccff}
+</style>
+</head>
+<body><main>
+<h1>Step 4 — Private and Group WebSocket Test</h1>
+<p class="warning">Development-only identities: anyone can type another user's ID. Do not use this endpoint as authenticated private messaging until Student 4's login is integrated.</p>
+<section><h2>1. Connect as a test user</h2>
+<div class="grid">
+<div><label for="userId">Numeric user ID</label><input type="number" min="1" step="1" id="userId" value="1"></div>
+<div><label for="name">Name (test only)</label><input id="name" value="Ahmed" maxlength="24"></div>
+</div><button id="connect">Connect / Reconnect</button> <strong id="status">Not connected</strong>
+<p><small>Open separate tabs for User 1, User 2 and User 3. The same user can connect from two tabs.</small></p></section>
+<section><h2>2. Send a private message</h2>
+<div class="grid"><div><label for="recipient">Recipient user ID</label><input id="recipient" type="number" min="1" value="2"></div>
+<div><label for="privateText">Message</label><input id="privateText" value="Hi Sara!" maxlength="2000"></div></div>
+<button id="privateSend" disabled>Send privately</button>
+<p><small>Only the recipient's sessions receive <code>chat.message</code>. The sender receives <code>message.ack</code>. Other users see nothing.</small></p></section>
+<section><h2>3. Create a test group and send</h2>
+<div class="grid">
+<div><label for="groupName">Group name</label><input id="groupName" value="Study Group" maxlength="40"></div>
+<div><label for="members">Other user IDs (comma separated)</label><input id="members" value="2,3"></div>
+</div>
+<button id="createGroup">Create group via Student 3 HTTP API</button>
+<div class="grid" style="margin-top:12px">
+<div><label for="groupId">Group ID</label><input id="groupId" type="number" min="1" value="1"></div>
+<div><label for="groupText">Group message</label><input id="groupText" value="Hello group!" maxlength="2000"></div>
+</div>
+<button id="groupSend" disabled>Send to group over WebSocket</button>
+<p><small>Only members other than the sender receive the live event. The member checks and storage are Student 3's existing code; its messages can also be sent with <code>POST /api/groups/messages</code>.</small></p></section>
+<section><h2>4. Events</h2><div id="events" role="log" aria-live="polite"></div>
+<button id="retry" disabled>Retry last send with SAME clientMessageId</button>
+<p><small>On retry, you should receive an ACK with <code>duplicate=true</code>; recipients should not receive another live message. All data is still in memory and resets when Java restarts. <a href="/ws-test.html">Old public broadcast test</a>.</small></p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const scheme=location.protocol==='https:'?'wss':'ws';
+let ws=null,lastSend=null,unloading=false,autoTimer=null;
+function log(v){$('events').textContent+=(typeof v==='string'?v:JSON.stringify(v))+'\n';$('events').scrollTop=$('events').scrollHeight;}
+function uuid(){return (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);}
+function connected(){return ws?.readyState===WebSocket.OPEN;}
+function setButtons(ok){$('privateSend').disabled=!ok;$('groupSend').disabled=!ok;}
+function connect(){
+  clearTimeout(autoTimer);const id=Number($('userId').value);const name=$('name').value.trim();
+  if(!Number.isSafeInteger(id)||id<=0||name.length<1||name.length>24){log('Enter positive user ID and a name of 1–24 chars');return;}
+  if(ws)ws.close();
+  const current=new WebSocket(`${scheme}://${location.host}/ws/user?userId=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
+  ws=current;$('status').textContent='Connecting';setButtons(false);
+  current.onopen=()=>{if(ws!==current)return;$('status').textContent=`Connected as User ${id}`;setButtons(true);log(`Connected as ${name} (test user ${id})`);};
+  current.onmessage=e=>{if(ws!==current)return;try{
+    const data=JSON.parse(e.data);
+    if(data.type==='chat.message')log(`LIVE ${data.message.sender} [user ${data.message.senderUserId}]: ${data.message.text} (id ${data.message.id}, conversation ${data.message.conversationId})`);
+    else if(data.type==='message.ack')log(`ACK ${data.kind} id=${data.message.id} duplicate=${data.duplicate} conversation=${data.message.conversationId}`);
+    else log(data);
+  }catch{log(e.data);}};
+  current.onclose=e=>{if(ws!==current)return;$('status').textContent=`Disconnected (code ${e.code})`;setButtons(false);log(`Socket closed code=${e.code} reason=${e.reason||'none'}`);if(!unloading && e.code!==1008)autoTimer=setTimeout(connect,2000);};
+  current.onerror=()=>{if(ws===current)log('Socket error. Check the Java terminal.');};
+}
+function send(payload){if(!connected()){log('Connect first');return;}lastSend=payload;ws.send(JSON.stringify(payload));$('retry').disabled=false;log('SENT '+JSON.stringify(payload));}
+$('connect').onclick=connect;
+$('privateSend').onclick=()=>send({type:'private.send',recipientUserId:Number($('recipient').value),text:$('privateText').value,clientMessageId:uuid()});
+$('groupSend').onclick=()=>send({type:'group.send',groupId:Number($('groupId').value),text:$('groupText').value,clientMessageId:uuid()});
+$('retry').onclick=()=>{if(lastSend && connected()){ws.send(JSON.stringify(lastSend));log('RETRY '+JSON.stringify(lastSend));}};
+$('createGroup').onclick=async()=>{
+ const form=new URLSearchParams({userId:$('userId').value,name:$('groupName').value,members:$('members').value});
+ try {const response=await fetch('/api/groups',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form});
+ const body=await response.json().catch(()=>({error:'Unexpected response'}));if(!response.ok){log(`CREATE ERROR ${response.status}: ${JSON.stringify(body)}`);return;}
+ $('groupId').value=body.id;log(`Created group ${body.id} conversation ${body.conversationId} members=${JSON.stringify(body.members)}`);
+ }catch(e){log('Could not create group: '+e.message);}
+};
+window.addEventListener('pagehide',()=>{unloading=true;clearTimeout(autoTimer);ws?.close();});
+connect();
+</script>
+</body></html>

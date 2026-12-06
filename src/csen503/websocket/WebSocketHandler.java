@@ -1,53 +1,63 @@
 package csen503.websocket;
 
 import csen503.service.MessageBroadcaster;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
+import csen503.service.GroupMessagingService;
+import csen503.service.GroupSendResult;
+import csen503.service.NotAuthorizedException;
+import csen503.service.PrivateMessagingService;
 import io.javalin.config.JavalinConfig;
 import csen503.monitoring.ServerMetrics;
 
 /**
- * STUDENT 1 — Next milestone: multi-client WebSocket chat demo.
+ * Student 1 WebSocket endpoints:
+ * /ws       : original PUBLIC plain-text chat demo, fully backward compatible.
+ * /ws/user  : PRIVATE and GROUP JSON test protocol; userId in URL is fake/demo!
  *
- * Connect at ws://HOST:8080/ws?name=Student%20A
- * Send plain text ("Hello"). The server saves it via the EXISTING ChatService
- * and broadcasts one JSON chat.message event to all live WebSocket clients.
- *
- * CAUTION: usernames are not authenticated, every WebSocket client joins one
- * public demo conversation, and messages are still stored in memory.
- * Private/group routing, login and offline synchronization come later.
+ * Authentication, trusted user IDs and permanent storage must be integrated
+ * before exposing /ws/user as a real messaging service.
  */
 public final class WebSocketHandler {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final ChatOperations chat;
     private final ConnectionManager connections;
     private final MessageBroadcaster broadcaster;
     private final ServerMetrics metrics;
+    private final PrivateMessagingService privateMessaging;
+    private final GroupMessagingService groupMessaging;
 
-    public WebSocketHandler(ChatOperations chat,
-                        ConnectionManager connections) {
+    public WebSocketHandler(
+            ChatOperations chat,
+            ConnectionManager connections,
+            PrivateMessagingService privateMessaging,
+            GroupMessagingService groupMessaging) {
 
-    this(chat, connections, null, null);
+        this(chat, connections, privateMessaging,
+            groupMessaging, null, null);
     }
 
-    public WebSocketHandler(ChatOperations chat,
-                            ConnectionManager connections,
-                            MessageBroadcaster broadcaster) {
-
-        this(chat, connections, broadcaster, null);
-    }
-
-    public WebSocketHandler(ChatOperations chat,
-                            ConnectionManager connections,
-                            MessageBroadcaster broadcaster,
-                            ServerMetrics metrics) {
+    public WebSocketHandler(
+            ChatOperations chat,
+            ConnectionManager connections,
+            PrivateMessagingService privateMessaging,
+            GroupMessagingService groupMessaging,
+            MessageBroadcaster broadcaster,
+            ServerMetrics metrics) {
 
         this.chat = chat;
         this.connections = connections;
+        this.privateMessaging = privateMessaging;
+        this.groupMessaging = groupMessaging;
         this.broadcaster = broadcaster;
         this.metrics = metrics;
     }
 
     public void register(JavalinConfig config) {
+        // Keep the previous public demo completely unchanged for existing /ws-test.html.
         config.routes.ws("/ws", ws -> {
             ws.onConnect(ctx -> {
                 String name = ctx.queryParam("name");
@@ -56,24 +66,20 @@ public final class WebSocketHandler {
                     ctx.closeSession(1008, "Name must be 1-24 characters");
                     return;
                 }
-
-                // Every connection gets a different ID, even with the same name.
-                // Save a sender bound to this client's WebSocket session.
                 connections.add(ctx.sessionId(), name, ctx::send);
-                System.out.printf("[WebSocket] %s connected session=%s (%d active)%n",
+                System.out.printf("[WebSocket public] %s connected session=%s (%d active)%n",
                         name, ctx.sessionId(), connections.activeCount());
-                connections.sendTo(ctx.sessionId(), "{\"type\":\"system.ready\",\"text\":\"Connected to shared WebSocket demo\"}");
+                connections.sendTo(ctx.sessionId(),
+                    "{\"type\":\"system.ready\",\"text\":\"Connected to shared WebSocket demo\"}");
             });
-
             ws.onMessage(ctx -> {
                 ConnectionManager.Client client = connections.find(ctx.sessionId());
-                if (client == null) {
-                    ctx.send(errorEvent("Connection not registered"));
+                if (client == null || client.userId() != 0L) {
+                    ctx.send(MessageEventJson.errorEvent("Public demo connection is not registered"));
                     return;
                 }
                 try {
                     ChatMessage saved = chat.sendDemoMessage(client.displayName(), ctx.message());
-                    
                     if (metrics != null) {
                         metrics.recordWebSocketMessage();
                     }
@@ -81,66 +87,132 @@ public final class WebSocketHandler {
                     if (broadcaster != null) {
                         broadcaster.broadcast(saved);
                     } else {
-                        connections.broadcast(chatEvent(saved));
+                        connections.broadcast(
+                            MessageEventJson.chatEvent(saved));
                     }
-                    System.out.printf("[WebSocket] %s: %s (%d active)%n",
-                            saved.sender(), saved.text(), connections.activeCount());
-                } catch (IllegalArgumentException invalidMessage) {
-                    connections.sendTo(ctx.sessionId(), errorEvent(invalidMessage.getMessage()));
+
+                    System.out.printf("[WebSocket public] %s: %s (%d active)%n",saved.sender(), saved.text(), connections.activeCount());
+                } catch (IllegalArgumentException invalid) {
+                    connections.sendTo(ctx.sessionId(), MessageEventJson.errorEvent(invalid.getMessage()));
                 }
             });
+            ws.onClose(ctx -> close(ctx.sessionId(), ctx.status(), ctx.reason()));
+            ws.onError(ctx -> failure(ctx.sessionId(), ctx.error()));
+        });
 
-            ws.onClose(ctx -> {
-                String sessionId = ctx.sessionId();
-                ConnectionManager.Client client = connections.find(sessionId);
-                String name = client == null ? "unregistered" : client.displayName();
-                connections.remove(sessionId);
-                System.out.printf(
-                        "[WebSocket] %s disconnected session=%s code=%d reason=%s (%d active)%n",
-                        name, sessionId, ctx.status(), ctx.reason(), connections.activeCount());
+        // Step 4 temporary ID-based route. URLs are NOT authentication!
+        config.routes.ws("/ws/user", ws -> {
+            ws.onConnect(ctx -> {
+                String name = ctx.queryParam("name");
+                name = name == null ? "" : name.trim();
+                String userIdParam = ctx.queryParam("userId");
+                long userId;
+                try {
+                    userId = Long.parseLong(userIdParam == null ? "" : userIdParam.trim());
+                } catch (NumberFormatException badId) {
+                    ctx.closeSession(1008, "Invalid test user ID");
+                    return;
+                }
+                if (userId <= 0 || name.isEmpty() || name.length() > 24) {
+                    ctx.closeSession(1008, "Positive userId and name (1-24 chars) required");
+                    return;
+                }
+                connections.addForUser(ctx.sessionId(), userId, name, ctx::send);
+                System.out.printf("[WebSocket user] TEST user=%d %s connected session=%s (%d sessions for user)%n",
+                        userId, name, ctx.sessionId(), connections.activeForUser(userId));
+                connections.sendTo(ctx.sessionId(),
+                    "{\"type\":\"system.ready\",\"text\":\"Temporary test identity; NOT authenticated\",\"userId\":" + userId + "}");
             });
+            ws.onMessage(ctx -> {
+                ConnectionManager.Client sender = connections.find(ctx.sessionId());
+                if (sender == null || sender.userId() <= 0) {
+                    ctx.send(MessageEventJson.errorEvent("Test user connection is not registered"));
+                    return;
+                }
+                try {
+                    JsonNode req = JSON.readTree(ctx.message());
+                    if (req == null || !req.isObject()) throw new IllegalArgumentException("Expected JSON object");
+                    String type = stringField(req, "type");
+                    String text = stringField(req, "text");
+                    String clientMessageId = stringField(req, "clientMessageId");
+                    switch (type) {
+                        case "private.send" -> {
+                            long recipientId = longField(req, "recipientUserId");
 
-            ws.onError(ctx -> {
-                // An error callback does not necessarily mean the socket has closed.
-                // Let onClose remove it, or ConnectionManager remove it if a send fails.
-                // Otherwise a transient error can remove a still-connected client.
-                System.err.printf("[WebSocket] Connection error session=%s (%d tracked): %s%n",
-                        ctx.sessionId(), connections.activeCount(), ctx.error());
-                if (ctx.error() != null) ctx.error().printStackTrace(System.err);
+                            PrivateMessagingService.PrivateSendResult result =
+                                privateMessaging.send(
+                                    sender.userId(),
+                                    sender.displayName(),
+                                    recipientId,
+                                    text,
+                                    clientMessageId);
+
+                            // Student 2: count new private WebSocket messages.
+                            if (metrics != null && !result.duplicate()) {
+                                metrics.recordWebSocketMessage();
+                            }
+
+                            connections.sendTo(ctx.sessionId(),
+                                MessageEventJson.ackEvent(
+                                    result.message(), result.duplicate(), "private"));
+                        }
+                        case "group.send" -> {
+                            long groupId = longField(req, "groupId");
+
+                            GroupSendResult result = groupMessaging.send(
+                                groupId,
+                                sender.userId(),
+                                sender.displayName(),
+                                clientMessageId,
+                                text);
+
+                            // Student 2: count new group WebSocket messages.
+                            if (metrics != null && !result.duplicate()) {
+                                metrics.recordWebSocketMessage();
+                            }
+
+                            connections.sendTo(ctx.sessionId(),
+                                MessageEventJson.ackEvent(
+                                    result.message(), result.duplicate(), "group"));
+                        }
+                        default -> throw new IllegalArgumentException("Unknown type; use private.send or group.send");
+                    }
+                } catch (JsonProcessingException | IllegalArgumentException | NotAuthorizedException invalid) {
+                    connections.sendTo(ctx.sessionId(), MessageEventJson.errorEvent(invalid.getMessage()));
+                } catch (RuntimeException unexpected) {
+                    System.err.println("[WebSocket user] Unexpected failure: " + unexpected);
+                    connections.sendTo(ctx.sessionId(), MessageEventJson.errorEvent("Server error"));
+                }
             });
+            ws.onClose(ctx -> close(ctx.sessionId(), ctx.status(), ctx.reason()));
+            ws.onError(ctx -> failure(ctx.sessionId(), ctx.error()));
         });
     }
 
-    /** A small, explicit JSON wire contract shared by all WebSocket clients. */
-    private static String chatEvent(ChatMessage message) {
-        return "{\"type\":\"chat.message\",\"message\":{"
-                + "\"id\":" + message.id()
-                + ",\"conversationId\":" + message.conversationId()
-                + ",\"sender\":" + jsonString(message.sender())
-                + ",\"text\":" + jsonString(message.text())
-                + ",\"createdAt\":" + jsonString(message.createdAt())
-                + "}}";
+    private void close(String id, int status, String reason) {
+        ConnectionManager.Client client = connections.find(id);
+        connections.remove(id);
+        System.out.printf("[WebSocket] %s disconnected session=%s code=%d reason=%s (%d active)%n",
+                client == null ? "unregistered" : client.displayName(), id, status, reason, connections.activeCount());
     }
 
-    private static String errorEvent(String message) {
-        return "{\"type\":\"system.error\",\"text\":" + jsonString(message) + "}";
+    private void failure(String id, Throwable error) {
+        // onError alone does not prove the connection is closed; onClose performs removal.
+        System.err.printf("[WebSocket] Connection error session=%s (%d tracked): %s%n",
+                id, connections.activeCount(), error);
+        if (error != null) error.printStackTrace(System.err);
     }
 
-    private static String jsonString(String value) {
-        StringBuilder out = new StringBuilder("\"");
-        for (char c : value.toCharArray()) {
-            switch (c) {
-                case '"' -> out.append("\\\"");
-                case '\\' -> out.append("\\\\");
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\t' -> out.append("\\t");
-                default -> {
-                    if (c < 32) out.append(String.format("\\u%04x", (int) c));
-                    else out.append(c);
-                }
-            }
-        }
-        return out.append('"').toString();
+    private static String stringField(JsonNode node, String key) {
+        JsonNode value = node.get(key);
+        if (value == null || !value.isTextual()) throw new IllegalArgumentException("Missing text field: " + key);
+        return value.textValue();
     }
+    private static long longField(JsonNode node, String key) {
+        JsonNode value = node.get(key);
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToLong())
+            throw new IllegalArgumentException("Missing numeric field: " + key);
+        return value.longValue();
+    }
+
 }
