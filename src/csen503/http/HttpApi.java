@@ -54,6 +54,7 @@ public final class HttpApi {
         config.routes.get("/ws-test.html", ctx -> serveFile(ctx, "ws-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/sse-test.html", ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));
+        config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html","text/html; charset=UTF-8"));
     }
 
     private static void serveFile(Context ctx, String filename, String type) throws IOException {

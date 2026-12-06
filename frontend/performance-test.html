@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Protocol Performance Test</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: white;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: auto;
+            background: #1e293b;
+            padding: 25px;
+            border-radius: 12px;
+        }
+
+        input, select, button {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 6px;
+            border: none;
+            box-sizing: border-box;
+        }
+
+        button {
+            background: #34d399;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        pre {
+            background: #0f172a;
+            padding: 20px;
+            border-radius: 8px;
+            white-space: pre-wrap;
+        }
+    </style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Protocol Performance Test</h1>
+
+    <p>WebSocket vs HTTP POST + SSE</p>
+
+    <label>Communication Protocol</label>
+
+    <select id="protocol">
+        <option value="ws">WebSocket</option>
+        <option value="sse">HTTP POST + SSE</option>
+    </select>
+
+    <label>Number of Messages</label>
+
+    <input id="count" type="number"
+           value="100" min="1" max="1000">
+
+    <label>Delay Between Messages (ms)</label>
+
+    <input id="delay" type="number"
+           value="50" min="0" max="5000">
+
+    <button id="startButton" onclick="runTest()">
+        Start Performance Test
+    </button>
+
+    <h3>Status</h3>
+
+    <p id="status">Ready</p>
+
+    <h3>Test Results</h3>
+
+    <pre id="results">No test completed yet.</pre>
+
+</div>
+
+<script>
+
+    const sleep = ms =>
+        new Promise(resolve => setTimeout(resolve, ms));
+
+    function connectWebSocket(name, onMessage) {
+
+        return new Promise((resolve, reject) => {
+
+            const protocol =
+                location.protocol === "https:" ? "wss:" : "ws:";
+
+            const ws = new WebSocket(
+                protocol + "//" + location.host +
+                "/ws?name=" + encodeURIComponent(name)
+            );
+
+            const timer = setTimeout(() => {
+                ws.close();
+                reject(new Error("WebSocket connection timeout"));
+            }, 5000);
+
+            ws.onopen = () => {
+                clearTimeout(timer);
+                resolve(ws);
+            };
+
+            ws.onerror = () => {
+                clearTimeout(timer);
+                reject(new Error("WebSocket connection failed"));
+            };
+
+            ws.onmessage = event => {
+                try {
+                    const data = JSON.parse(event.data);
+
+                    if (data.type === "chat.message") {
+                        onMessage(data.message);
+                    }
+                } catch (error) {
+                    console.error(error);
+                }
+            };
+        });
+    }
+
+    function connectSSE(onMessage) {
+
+        return new Promise((resolve, reject) => {
+
+            const sse = new EventSource("/events");
+
+            const timer = setTimeout(() => {
+                sse.close();
+                reject(new Error("SSE connection timeout"));
+            }, 5000);
+
+            sse.addEventListener("connected", () => {
+                clearTimeout(timer);
+                resolve(sse);
+            });
+
+            sse.addEventListener("chat.message", event => {
+                onMessage(JSON.parse(event.data));
+            });
+
+            sse.onerror = () => {
+                clearTimeout(timer);
+                sse.close();
+                reject(new Error("SSE connection failed"));
+            };
+        });
+    }
+
+    async function runTest() {
+
+        const protocol =
+            document.getElementById("protocol").value;
+
+        const count =
+            Number(document.getElementById("count").value);
+
+        const delay =
+            Number(document.getElementById("delay").value);
+
+        const status = document.getElementById("status");
+        const results = document.getElementById("results");
+        const button = document.getElementById("startButton");
+
+        if (!Number.isInteger(count) || count < 1 ||
+            count > 1000 || !Number.isFinite(delay) ||
+            delay < 0 || delay > 5000) {
+
+            status.textContent = "Invalid test settings";
+            return;
+        }
+
+        button.disabled = true;
+        results.textContent = "Test running...";
+
+        const testId = "TEST-" + Date.now();
+
+        const sentMessages = new Map();
+        const receivedMessages = new Set();
+        const latencies = [];
+
+        let duplicates = 0;
+        let sendErrors = 0;
+        let lastReceivedTime = 0;
+
+        let sender = null;
+        let receiver = null;
+
+        function receiveMessage(message) {
+
+            const text = message.text;
+
+            if (!sentMessages.has(text)) {
+                return;
+            }
+
+            if (receivedMessages.has(text)) {
+                duplicates++;
+                return;
+            }
+
+            const receiveTime = performance.now();
+
+            const latency =
+                receiveTime - sentMessages.get(text);
+
+            receivedMessages.add(text);
+            latencies.push(latency);
+
+            lastReceivedTime = receiveTime;
+
+            status.textContent =
+                "Received " + receivedMessages.size +
+                " / " + count;
+        }
+
+        try {
+
+            status.textContent = "Connecting clients...";
+
+            if (protocol === "ws") {
+
+                receiver = await connectWebSocket(
+                    "PerfReceiver", receiveMessage
+                );
+
+                sender = await connectWebSocket(
+                    "PerfSender", () => {}
+                );
+
+            } else {
+
+                receiver = await connectSSE(receiveMessage);
+
+            }
+
+            await sleep(300);
+
+            const testStart = performance.now();
+
+            for (let i = 0; i < count; i++) {
+
+                const text = testId + "-" + i;
+
+                sentMessages.set(text, performance.now());
+
+                try {
+
+                    if (protocol === "ws") {
+
+                        sender.send(text);
+
+                    } else {
+
+                        const response = await fetch(
+                            "/api/messages", {
+
+                            method: "POST",
+
+                            headers: {
+                                "Content-Type":
+                                    "application/x-www-form-urlencoded"
+                            },
+
+                            body: new URLSearchParams({
+                                sender: "PerfSender",
+                                text: text
+                            }),
+
+                            signal: AbortSignal.timeout(5000)
+                        });
+
+                        if (!response.ok) {
+                            sendErrors++;
+                        }
+                    }
+
+                } catch (error) {
+                    sendErrors++;
+                }
+
+                if (i < count - 1 && delay > 0) {
+                    await sleep(delay);
+                }
+            }
+
+            const deadline = performance.now() + 5000;
+
+            while (receivedMessages.size < count &&
+                   performance.now() < deadline) {
+
+                await sleep(50);
+            }
+
+            // Allow a short period to detect duplicate deliveries.
+            await sleep(500);
+
+            const received = receivedMessages.size;
+            const lost = count - received;
+
+            const elapsedSeconds =
+                lastReceivedTime > testStart
+                    ? (lastReceivedTime - testStart) / 1000
+                    : 0;
+
+            latencies.sort((a, b) => a - b);
+
+            const average = received > 0
+                ? latencies.reduce((a, b) => a + b, 0)
+                    / received
+                : null;
+
+            const minimum = received > 0
+                ? latencies[0]
+                : null;
+
+            const maximum = received > 0
+                ? latencies[received - 1]
+                : null;
+
+            const median = received === 0
+                ? null
+                : received % 2 === 0
+                    ? (latencies[received / 2 - 1] +
+                       latencies[received / 2]) / 2
+                    : latencies[Math.floor(received / 2)];
+
+            const p95 = received > 0
+                ? latencies[Math.ceil(received * 0.95) - 1]
+                : null;
+
+            const throughput = elapsedSeconds > 0
+                ? received / elapsedSeconds
+                : 0;
+
+            const successRate =
+                received / count * 100;
+
+            const formatLatency = value =>
+                value === null
+                    ? "N/A"
+                    : value.toFixed(2) + " ms";
+
+            results.textContent =
+
+                "Protocol: " +
+                (protocol === "ws"
+                    ? "WebSocket"
+                    : "HTTP POST + SSE") + "\n\n" +
+
+                "Messages attempted: " + count + "\n" +
+                "Messages received: " + received + "\n" +
+                "Messages not received: " + lost + "\n" +
+                "Duplicate messages: " + duplicates + "\n" +
+                "Send errors: " + sendErrors + "\n\n" +
+
+                "Average latency: " +
+                formatLatency(average) + "\n" +
+
+                "Minimum latency: " +
+                formatLatency(minimum) + "\n" +
+
+                "Maximum latency: " +
+                formatLatency(maximum) + "\n" +
+
+                "Median latency: " +
+                formatLatency(median) + "\n" +
+
+                "95th percentile latency: " +
+                formatLatency(p95) + "\n\n" +
+
+                "Throughput: " +
+                throughput.toFixed(2) +
+                " messages/sec\n" +
+
+                "Delivery success rate: " +
+                successRate.toFixed(2) + "%\n" +
+
+                "Delivery duration: " +
+                elapsedSeconds.toFixed(2) + " seconds";
+
+            status.textContent = "Test completed";
+
+        } catch (error) {
+
+            status.textContent =
+                "Test failed: " + error.message;
+
+            results.textContent = error.message;
+
+        } finally {
+
+            if (sender !== null) {
+                sender.close();
+            }
+
+            if (receiver !== null) {
+                receiver.close();
+            }
+
+            button.disabled = false;
+        }
+    }
+
+</script>
+
+</body>
+</html>
