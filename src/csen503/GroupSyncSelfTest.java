@@ -111,13 +111,23 @@ public final class GroupSyncSelfTest {
         GroupSendResult b = e.messaging.send(g.id(), 1, "Ann", "same-id", "hello");
         check(!a.duplicate() && b.duplicate(), "retry is flagged as a duplicate");
         check(a.message().id() == b.message().id(), "retry returns the original message id");
+        check(a.message().senderUserId() == 1L && "same-id".equals(a.message().clientMessageId()),
+              "idempotent save retains numeric sender and client retry id");
+        check(b.message().senderUserId() == 1L && "same-id".equals(b.message().clientMessageId()),
+              "retry returns the original metadata as well as the original id");
         check(e.repo.findByConversation(g.conversationId()).size() == 1, "only one copy stored");
         check(e.liveCount(2) == 1, "retry is not delivered a second time");
-        e.messaging.send(g.id(), 2, "Bob", "same-id", "hi");           // same client id but a different sender
+        ChatMessage fromBob = e.messaging.send(g.id(), 2, "Bob", "same-id", "hi").message(); // different sender
         check(e.repo.findByConversation(g.conversationId()).size() == 2, "same clientMessageId from another sender is a different message");
+        check(fromBob.senderUserId() == 2L && "same-id".equals(fromBob.clientMessageId()),
+              "second sender's user id and retry id are preserved independently");
         String tricky = "  line1\nline2\t\"quoted\" {x}|\\n  ";
         ChatMessage t = e.messaging.send(g.id(), 1, "Ann", "t1", tricky).message();
         check(t.text().equals(tricky), "message text is stored exactly as typed (newlines, tabs, quotes, spaces)");
+        check("t1".equals(t.clientMessageId()), "retry id survives a message with escaped content");
+        ChatMessage legacy = e.repo.save(ChatService.DEMO_CONVERSATION_ID, "Guest", "old demo");
+        check(legacy.senderUserId() == 0L && legacy.clientMessageId() == null,
+              "five-field demo messages retain legacy identity defaults");
     }
 
     static void removalAndPermissions() {
@@ -182,12 +192,16 @@ public final class GroupSyncSelfTest {
         String sendForm = "userId=1&sender=Ann&groupId=1&clientMessageId=k1&text=" + enc(text);
         GroupApiHandler.Response sent = post(h, "/api/groups/messages", sendForm);
         check(sent.status() == 201 && sent.body().contains("\"recipients\":[2,3]"), "HTTP: group send -> 201 with recipients");
+        check(sent.body().contains("\"senderUserId\":1") && sent.body().contains("\"clientMessageId\":\"k1\""),
+              "HTTP: group send returns canonical message identity fields");
         GroupApiHandler.Response retry = post(h, "/api/groups/messages", sendForm);
         check(retry.status() == 200 && retry.body().contains("\"duplicate\":true"), "HTTP: retry -> 200 duplicate, not stored twice");
         GroupApiHandler.Response sync = get(h, "/api/groups/sync", "userId=3&cursors=1000:0");
         check(sync.status() == 200 && sync.body().contains("\\n") && sync.body().contains("\\\\n"), "HTTP: newline and a typed backslash-n are escaped differently");
         check(sync.body().contains("\u0645\u0631\u062d\u0628\u0627"), "HTTP: Arabic text survives");
         check(count(sync.body(), "\"text\"") == 1, "HTTP: sync returns exactly one copy");
+        check(sync.body().contains("\"senderUserId\":1") && sync.body().contains("\"clientMessageId\":\"k1\""),
+              "HTTP: sync includes sender ID and retry ID from stored message");
         check(get(h, "/api/groups/sync", "userId=3&cursors=1000:1").body().contains("\"messages\":[]"), "HTTP: sync after the latest id returns nothing");
         check(post(h, "/api/groups/add", "userId=2&groupId=1&memberId=4").status() == 403, "HTTP: non-admin add -> 403");
         check(post(h, "/api/groups/add", "userId=1&groupId=1&memberId=4").status() == 200, "HTTP: admin add -> 200");

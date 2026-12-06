@@ -85,14 +85,20 @@ public final class WebSocketHandler {
         return "{\"type\":\"chat.message\",\"message\":{"
                 + "\"id\":" + message.id()
                 + ",\"conversationId\":" + message.conversationId()
+                + ",\"senderUserId\":" + message.senderUserId()
                 + ",\"sender\":" + jsonString(message.sender())
                 + ",\"text\":" + jsonString(message.text())
+                + ",\"clientMessageId\":" + nullableJsonString(message.clientMessageId())
                 + ",\"createdAt\":" + jsonString(message.createdAt())
                 + "}}";
     }
 
     private static String errorEvent(String message) {
         return "{\"type\":\"system.error\",\"text\":" + jsonString(message) + "}";
+    }
+
+    private static String nullableJsonString(String value) {
+        return value == null ? "null" : jsonString(value);
     }
 
     private static String jsonString(String value) {

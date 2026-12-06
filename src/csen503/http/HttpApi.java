@@ -54,9 +54,14 @@ public final class HttpApi {
             if (i > 0) json.append(',');
             ChatMessage m = stored.get(i);
             json.append("{\"id\":").append(m.id())
+                .append(",\"conversationId\":").append(m.conversationId())
+                .append(",\"senderUserId\":").append(m.senderUserId())
                 .append(",\"sender\":\"").append(escapeJson(m.sender()))
                 .append("\",\"text\":\"").append(escapeJson(m.text()))
-                .append("\",\"createdAt\":\"").append(escapeJson(m.createdAt()))
+                .append("\",\"clientMessageId\":");
+            if (m.clientMessageId() == null) json.append("null");
+            else json.append('\"').append(escapeJson(m.clientMessageId())).append('\"');
+            json.append(",\"createdAt\":\"").append(escapeJson(m.createdAt()))
                 .append("\"}");
         }
         json.append("]}");

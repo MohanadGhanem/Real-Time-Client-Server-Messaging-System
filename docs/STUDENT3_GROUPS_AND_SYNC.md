@@ -11,7 +11,7 @@
 | `service/SyncService` | "What did I miss?" after reconnect, plus `mergeUnique` (drop repeats) |
 | `http/GroupApiHandler` | All logic of the HTTP endpoints, with **no web framework** (so it is unit-testable) |
 | `http/GroupHttpApi` | ~20-line Javalin glue: passes each request to `GroupApiHandler` |
-| `GroupSyncSelfTest` | 60 checks. Run `test-groups.bat` (Windows) or `./test-groups.sh`. Needs only the JDK, not Maven |
+| `GroupSyncSelfTest` | 67 checks (message contract v1). Run `test-groups.bat` (Windows) or `./test-groups.sh`. Needs only the JDK, not Maven |
 
 Changed in other people's files (small):
 - `MessageRepository` / `InMemoryMessageRepository`: added `saveIdempotent` and `findAfter`; **removed the 100-message cap** (it silently deleted history, which would break sync). Student 4's Python repository must implement the same two methods.

@@ -156,8 +156,10 @@ public final class GroupApiHandler {
 
     private static String messageJson(ChatMessage m) {
         return "{\"id\":" + m.id() + ",\"conversationId\":" + m.conversationId()
+            + ",\"senderUserId\":" + m.senderUserId()
             + ",\"sender\":\"" + esc(m.sender()) + "\",\"text\":\"" + esc(m.text())
-            + "\",\"createdAt\":\"" + esc(m.createdAt()) + "\"}";
+            + "\",\"clientMessageId\":" + (m.clientMessageId() == null ? "null" : "\"" + esc(m.clientMessageId()) + "\"")
+            + ",\"createdAt\":\"" + esc(m.createdAt()) + "\"}";
     }
 
     private static String syncJson(List<SyncResult> results) {
