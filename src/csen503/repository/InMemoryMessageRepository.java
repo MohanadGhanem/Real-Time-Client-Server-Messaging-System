@@ -30,7 +30,11 @@ public final class InMemoryMessageRepository implements MessageRepository {
                                                   String sender, String text, String clientMessageId) {
         String key = conversationId + "|" + senderUserId + "|" + clientMessageId;
         ChatMessage existing = byClientId.get(key);
-        if (existing != null) return new SaveResult(existing, false);
+        if (existing != null) {
+            if (!existing.text().equals(text))
+                throw new IllegalArgumentException("clientMessageId reused with different text");
+            return new SaveResult(existing, false);
+        }
         // Do NOT call the legacy save(): that constructor has no user or retry ID.
         ChatMessage saved = new ChatMessage(
             nextId++, conversationId, senderUserId, sender, text,

@@ -49,3 +49,18 @@ automatic client sync, private conversation membership, and moving away from the
 
 When modifying any message field, update `ChatMessage.java`, both API serializers,
 WebSocket event JSON, repository tests, and Student 4's database contract together.
+
+## Student 1 Step 4 test-only transport extension
+
+`/ws` remains the public plain-text demonstration. `/ws/user` accepts JSON:
+
+- `private.send`: `recipientUserId`, `text`, `clientMessageId`.
+- `group.send`: `groupId`, `text`, `clientMessageId`.
+
+Both send operations ACK the sender using `{"type":"message.ack","kind":"private|group","duplicate":false,"message":message}`
+and deliver `{"type":"chat.message","message":message}` to authorized
+connected recipients. `type=system.error` handles invalid requests.
+All messages use **the same seven-field stored ChatMessage** described above.
+The URL user ID is a temporary, untrusted test identity. Real authenticated
+sender IDs must come from login validation, not from the browser.
+See `docs/STUDENT1_STEP4_USER_ROUTING.md` for examples and limitations.
