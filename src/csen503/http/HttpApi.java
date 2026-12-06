@@ -1,5 +1,6 @@
 package csen503.http;
 
+import csen503.service.MessageBroadcaster;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
 import io.javalin.config.JavalinConfig;
@@ -19,14 +20,16 @@ import java.util.Map;
  */
 public final class HttpApi {
     private final ChatOperations chat;
-    private final SseHandler sse;
+    private final MessageBroadcaster broadcaster;
+    
     public HttpApi(ChatOperations chat) {
         this(chat, null);
     }
 
-    public HttpApi(ChatOperations chat, SseHandler sse) {
+    public HttpApi(ChatOperations chat,
+                MessageBroadcaster broadcaster) {
         this.chat = chat;
-        this.sse = sse;
+        this.broadcaster = broadcaster;
     }
 
     /** Javalin 7 requires registration inside Javalin.create(config -> {...}). */
@@ -85,15 +88,8 @@ public final class HttpApi {
         try {
             ChatMessage saved = chat.sendDemoMessage(
                     fields.getOrDefault("sender", ""), fields.getOrDefault("text", ""));
-            if (sse != null) {
-                sse.broadcast(
-                    "{\"id\":" + saved.id()
-                    + ",\"conversationId\":" + saved.conversationId()
-                    + ",\"sender\":\"" + escapeJson(saved.sender())
-                    + "\",\"text\":\"" + escapeJson(saved.text())
-                    + "\",\"createdAt\":\"" + escapeJson(saved.createdAt())
-                    + "\"}"
-                );
+            if (broadcaster != null) {
+                broadcaster.broadcast(saved);
             }
             System.out.printf("Received from %s: %s%n", saved.sender(), saved.text());
             json(ctx, 201, "{\"saved\":true,\"id\":" + saved.id() + "}");

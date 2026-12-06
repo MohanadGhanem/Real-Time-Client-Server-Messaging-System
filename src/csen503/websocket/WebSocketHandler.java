@@ -1,5 +1,6 @@
 package csen503.websocket;
 
+import csen503.service.MessageBroadcaster;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
 import io.javalin.config.JavalinConfig;
@@ -18,10 +19,19 @@ import io.javalin.config.JavalinConfig;
 public final class WebSocketHandler {
     private final ChatOperations chat;
     private final ConnectionManager connections;
+    private final MessageBroadcaster broadcaster;
 
-    public WebSocketHandler(ChatOperations chat, ConnectionManager connections) {
+    public WebSocketHandler(ChatOperations chat,
+                        ConnectionManager connections) {
+    this(chat, connections, null);
+    }
+
+    public WebSocketHandler(ChatOperations chat,
+                            ConnectionManager connections,
+                            MessageBroadcaster broadcaster) {
         this.chat = chat;
         this.connections = connections;
+        this.broadcaster = broadcaster;
     }
 
     public void register(JavalinConfig config) {
@@ -50,8 +60,12 @@ public final class WebSocketHandler {
                 }
                 try {
                     ChatMessage saved = chat.sendDemoMessage(client.displayName(), ctx.message());
-                    String event = chatEvent(saved);
-                    connections.broadcast(event);
+
+                    if (broadcaster != null) {
+                        broadcaster.broadcast(saved);
+                    } else {
+                        connections.broadcast(chatEvent(saved));
+                    }
                     System.out.printf("[WebSocket] %s: %s (%d active)%n",
                             saved.sender(), saved.text(), connections.activeCount());
                 } catch (IllegalArgumentException invalidMessage) {
