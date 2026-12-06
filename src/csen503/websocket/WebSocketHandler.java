@@ -4,6 +4,7 @@ import csen503.service.MessageBroadcaster;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
 import io.javalin.config.JavalinConfig;
+import csen503.monitoring.ServerMetrics;
 
 /**
  * STUDENT 1 — Next milestone: multi-client WebSocket chat demo.
@@ -20,18 +21,30 @@ public final class WebSocketHandler {
     private final ChatOperations chat;
     private final ConnectionManager connections;
     private final MessageBroadcaster broadcaster;
+    private final ServerMetrics metrics;
 
     public WebSocketHandler(ChatOperations chat,
                         ConnectionManager connections) {
-    this(chat, connections, null);
+
+    this(chat, connections, null, null);
     }
 
     public WebSocketHandler(ChatOperations chat,
                             ConnectionManager connections,
                             MessageBroadcaster broadcaster) {
+
+        this(chat, connections, broadcaster, null);
+    }
+
+    public WebSocketHandler(ChatOperations chat,
+                            ConnectionManager connections,
+                            MessageBroadcaster broadcaster,
+                            ServerMetrics metrics) {
+
         this.chat = chat;
         this.connections = connections;
         this.broadcaster = broadcaster;
+        this.metrics = metrics;
     }
 
     public void register(JavalinConfig config) {
@@ -60,6 +73,10 @@ public final class WebSocketHandler {
                 }
                 try {
                     ChatMessage saved = chat.sendDemoMessage(client.displayName(), ctx.message());
+                    
+                    if (metrics != null) {
+                        metrics.recordWebSocketMessage();
+                    }
 
                     if (broadcaster != null) {
                         broadcaster.broadcast(saved);

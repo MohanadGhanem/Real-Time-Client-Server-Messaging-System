@@ -11,6 +11,8 @@ import csen503.service.PendingGroupChatService;
 import csen503.websocket.WebSocketHandler;
 import csen503.websocket.ConnectionManager;
 import io.javalin.Javalin;
+import csen503.monitoring.ServerMetrics;
+import csen503.monitoring.MetricsHandler;
 
 /**
  * Student 1 owns server startup and shared-service wiring.
@@ -35,13 +37,15 @@ public final class Main {
         ConnectionManager connections = new ConnectionManager();
         SseHandler sse = new SseHandler();
         MessageBroadcaster broadcaster = new MessageBroadcaster(connections, sse);
+        ServerMetrics metrics = new ServerMetrics();
 
         // Javalin 7: register ALL routes during creation, before start().
         Javalin app = Javalin.create(config -> {
             config.jetty.host = "0.0.0.0";
-            new HttpApi(chats, broadcaster).register(config);
-            new WebSocketHandler(chats, connections, broadcaster).register(config);
+            new HttpApi(chats, broadcaster, metrics).register(config);
+            new WebSocketHandler(chats, connections, broadcaster, metrics).register(config);
             sse.register(config);
+            new MetricsHandler(metrics, connections, sse).register(config);
         });
         app.start(port);
 

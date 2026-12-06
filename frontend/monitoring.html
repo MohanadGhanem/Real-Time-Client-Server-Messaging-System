@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Server Monitoring</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: white;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: auto;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+        }
+
+        .card {
+            background: #1e293b;
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .label {
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .value {
+            font-size: 32px;
+            font-weight: bold;
+            margin-top: 10px;
+            color: #34d399;
+        }
+
+        #status {
+            font-weight: bold;
+        }
+
+        @media (max-width: 500px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Server Monitoring Dashboard</h1>
+
+    <p>Real-Time Client-Server Messaging System</p>
+
+    <p id="status">Connecting...</p>
+
+    <div class="grid">
+
+        <div class="card">
+            <div class="label">Total Connections</div>
+            <div class="value" id="totalConnections">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Total Messages</div>
+            <div class="value" id="totalMessages">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">WebSocket Clients</div>
+            <div class="value" id="webSocketClients">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">SSE Clients</div>
+            <div class="value" id="sseClients">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">HTTP Messages</div>
+            <div class="value" id="httpMessages">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">WebSocket Messages</div>
+            <div class="value" id="webSocketMessages">0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Messages Per Second</div>
+            <div class="value" id="messagesPerSecond">0.0</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Server Uptime</div>
+            <div class="value" id="uptimeSeconds">00:00:00</div>
+        </div>
+
+    </div>
+
+    <p id="lastUpdated"></p>
+
+</div>
+
+<script>
+
+    function formatUptime(seconds) {
+
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
+
+        return String(hours).padStart(2, "0") + ":" +
+               String(minutes).padStart(2, "0") + ":" +
+               String(secs).padStart(2, "0");
+    }
+
+    async function updateMetrics() {
+
+        const status = document.getElementById("status");
+
+        try {
+
+            const response = await fetch("/api/metrics", {
+                cache: "no-store",
+                signal: AbortSignal.timeout(3000)
+            });
+
+            if (!response.ok) {
+                throw new Error("Server request failed");
+            }
+
+            const data = await response.json();
+
+            document.getElementById("totalConnections")
+                .textContent = data.totalConnections;
+
+            document.getElementById("totalMessages")
+                .textContent = data.totalMessages;
+
+            document.getElementById("webSocketClients")
+                .textContent = data.webSocketClients;
+
+            document.getElementById("sseClients")
+                .textContent = data.sseClients;
+
+            document.getElementById("httpMessages")
+                .textContent = data.httpMessages;
+
+            document.getElementById("webSocketMessages")
+                .textContent = data.webSocketMessages;
+
+            document.getElementById("messagesPerSecond")
+                .textContent = data.messagesPerSecond.toFixed(1);
+
+            document.getElementById("uptimeSeconds")
+                .textContent = formatUptime(data.uptimeSeconds);
+
+            status.textContent = "Server Online";
+            status.style.color = "#34d399";
+
+            document.getElementById("lastUpdated")
+                .textContent = "Last updated: " +
+                new Date().toLocaleTimeString();
+
+        } catch (error) {
+
+            status.textContent = "Server Offline - Data may be outdated";
+            status.style.color = "#ef4444";
+
+        } finally {
+
+            setTimeout(updateMetrics, 1000);
+
+        }
+    }
+
+    updateMetrics();
+
+</script>
+
+</body>
+
+</html>
