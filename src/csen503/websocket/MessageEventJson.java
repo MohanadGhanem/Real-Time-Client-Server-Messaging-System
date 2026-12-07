@@ -16,7 +16,7 @@ public final class MessageEventJson {
             + ",\"duplicate\":" + duplicate + ",\"message\":" + messageJson(message) + "}";
     }
 
-    private static String messageJson(ChatMessage message) {
+    public static String messageJson(ChatMessage message) {
         return "{\"id\":" + message.id()
                 + ",\"conversationId\":" + message.conversationId()
                 + ",\"senderUserId\":" + message.senderUserId()

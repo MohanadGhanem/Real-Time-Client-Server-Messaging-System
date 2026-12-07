@@ -1,5 +1,6 @@
 package csen503.http;
 
+import csen503.service.MessageBroadcaster;
 import csen503.model.ChatMessage;
 import csen503.service.ChatOperations;
 import io.javalin.config.JavalinConfig;
@@ -12,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import csen503.monitoring.ServerMetrics;
 
 /**
  * Regular HTTP adapter. Preserves the existing Step 1 frontend API exactly.
@@ -19,9 +21,25 @@ import java.util.Map;
  */
 public final class HttpApi {
     private final ChatOperations chat;
+    private final MessageBroadcaster broadcaster;
+    private final ServerMetrics metrics;
 
     public HttpApi(ChatOperations chat) {
+    this(chat, null, null);
+    }
+
+    public HttpApi(ChatOperations chat,
+                MessageBroadcaster broadcaster) {
+        this(chat, broadcaster, null);
+    }
+
+    public HttpApi(ChatOperations chat,
+                MessageBroadcaster broadcaster,
+                ServerMetrics metrics) {
+
         this.chat = chat;
+        this.broadcaster = broadcaster;
+        this.metrics = metrics;
     }
 
     /** Javalin 7 requires registration inside Javalin.create(config -> {...}). */
@@ -34,7 +52,10 @@ public final class HttpApi {
         config.routes.get("/style.css", ctx -> serveFile(ctx, "style.css", "text/css; charset=UTF-8"));
         config.routes.get("/app.js", ctx -> serveFile(ctx, "app.js", "text/javascript; charset=UTF-8"));
         config.routes.get("/ws-test.html", ctx -> serveFile(ctx, "ws-test.html", "text/html; charset=UTF-8"));
-        config.routes.get("/ws-users-test.html", ctx -> serveFile(ctx, "ws-users-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/sse-test.html",ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));
+        config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/ws-users-test.html",ctx -> serveFile(ctx, "ws-users-test.html", "text/html; charset=UTF-8"));
     }
 
     private static void serveFile(Context ctx, String filename, String type) throws IOException {
@@ -85,7 +106,16 @@ public final class HttpApi {
         Map<String, String> fields = parseForm(body);
         try {
             ChatMessage saved = chat.sendDemoMessage(
-                    fields.getOrDefault("sender", ""), fields.getOrDefault("text", ""));
+                    fields.getOrDefault("sender", ""),
+                    fields.getOrDefault("text", ""));
+
+            if (metrics != null) {
+                metrics.recordHttpMessage();
+            }
+
+            if (broadcaster != null) {
+                broadcaster.broadcast(saved);
+            }
             System.out.printf("Received from %s: %s%n", saved.sender(), saved.text());
             json(ctx, 201, "{\"saved\":true,\"id\":" + saved.id() + "}");
         } catch (IllegalArgumentException e) {

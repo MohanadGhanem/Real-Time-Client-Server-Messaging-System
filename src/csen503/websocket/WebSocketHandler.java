@@ -1,5 +1,6 @@
 package csen503.websocket;
 
+import csen503.service.MessageBroadcaster;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,6 +11,7 @@ import csen503.service.GroupSendResult;
 import csen503.service.NotAuthorizedException;
 import csen503.service.PrivateMessagingService;
 import io.javalin.config.JavalinConfig;
+import csen503.monitoring.ServerMetrics;
 
 /**
  * Student 1 WebSocket endpoints:
@@ -23,15 +25,35 @@ public final class WebSocketHandler {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final ChatOperations chat;
     private final ConnectionManager connections;
+    private final MessageBroadcaster broadcaster;
+    private final ServerMetrics metrics;
     private final PrivateMessagingService privateMessaging;
     private final GroupMessagingService groupMessaging;
 
-    public WebSocketHandler(ChatOperations chat, ConnectionManager connections,
-                            PrivateMessagingService privateMessaging, GroupMessagingService groupMessaging) {
+    public WebSocketHandler(
+            ChatOperations chat,
+            ConnectionManager connections,
+            PrivateMessagingService privateMessaging,
+            GroupMessagingService groupMessaging) {
+
+        this(chat, connections, privateMessaging,
+            groupMessaging, null, null);
+    }
+
+    public WebSocketHandler(
+            ChatOperations chat,
+            ConnectionManager connections,
+            PrivateMessagingService privateMessaging,
+            GroupMessagingService groupMessaging,
+            MessageBroadcaster broadcaster,
+            ServerMetrics metrics) {
+
         this.chat = chat;
         this.connections = connections;
         this.privateMessaging = privateMessaging;
         this.groupMessaging = groupMessaging;
+        this.broadcaster = broadcaster;
+        this.metrics = metrics;
     }
 
     public void register(JavalinConfig config) {
@@ -58,9 +80,18 @@ public final class WebSocketHandler {
                 }
                 try {
                     ChatMessage saved = chat.sendDemoMessage(client.displayName(), ctx.message());
-                    connections.broadcast(MessageEventJson.chatEvent(saved));
-                    System.out.printf("[WebSocket public] %s: %s (%d active)%n",
-                            saved.sender(), saved.text(), connections.activeCount());
+                    if (metrics != null) {
+                        metrics.recordWebSocketMessage();
+                    }
+
+                    if (broadcaster != null) {
+                        broadcaster.broadcast(saved);
+                    } else {
+                        connections.broadcast(
+                            MessageEventJson.chatEvent(saved));
+                    }
+
+                    System.out.printf("[WebSocket public] %s: %s (%d active)%n",saved.sender(), saved.text(), connections.activeCount());
                 } catch (IllegalArgumentException invalid) {
                     connections.sendTo(ctx.sessionId(), MessageEventJson.errorEvent(invalid.getMessage()));
                 }
@@ -107,15 +138,42 @@ public final class WebSocketHandler {
                     switch (type) {
                         case "private.send" -> {
                             long recipientId = longField(req, "recipientUserId");
-                            PrivateMessagingService.PrivateSendResult result = privateMessaging.send(
-                                sender.userId(), sender.displayName(), recipientId, text, clientMessageId);
-                            connections.sendTo(ctx.sessionId(), MessageEventJson.ackEvent(result.message(), result.duplicate(), "private"));
+
+                            PrivateMessagingService.PrivateSendResult result =
+                                privateMessaging.send(
+                                    sender.userId(),
+                                    sender.displayName(),
+                                    recipientId,
+                                    text,
+                                    clientMessageId);
+
+                            // Student 2: count new private WebSocket messages.
+                            if (metrics != null && !result.duplicate()) {
+                                metrics.recordWebSocketMessage();
+                            }
+
+                            connections.sendTo(ctx.sessionId(),
+                                MessageEventJson.ackEvent(
+                                    result.message(), result.duplicate(), "private"));
                         }
                         case "group.send" -> {
                             long groupId = longField(req, "groupId");
+
                             GroupSendResult result = groupMessaging.send(
-                                groupId, sender.userId(), sender.displayName(), clientMessageId, text);
-                            connections.sendTo(ctx.sessionId(), MessageEventJson.ackEvent(result.message(), result.duplicate(), "group"));
+                                groupId,
+                                sender.userId(),
+                                sender.displayName(),
+                                clientMessageId,
+                                text);
+
+                            // Student 2: count new group WebSocket messages.
+                            if (metrics != null && !result.duplicate()) {
+                                metrics.recordWebSocketMessage();
+                            }
+
+                            connections.sendTo(ctx.sessionId(),
+                                MessageEventJson.ackEvent(
+                                    result.message(), result.duplicate(), "group"));
                         }
                         default -> throw new IllegalArgumentException("Unknown type; use private.send or group.send");
                     }
