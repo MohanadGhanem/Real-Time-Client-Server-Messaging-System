@@ -1,6 +1,16 @@
 package csen503;
 
 import csen503.http.PrivateHttpApi;
+import csen503.http.AuthHttpApi;
+import csen503.auth.AuthenticationService;
+import csen503.auth.LiveSessionRegistry;
+import csen503.auth.SqlServerAuthenticationService;
+import csen503.repository.GroupMembershipStore;
+import csen503.repository.PrivateConversationStore;
+import csen503.repository.sqlserver.DatabaseVerifier;
+import csen503.repository.sqlserver.SqlServerMessageRepository;
+import csen503.repository.sqlserver.SqlServerGroupMembershipStore;
+import csen503.repository.sqlserver.SqlServerPrivateConversationStore;
 import csen503.http.GroupApiHandler;
 import csen503.http.GroupHttpApi;
 import csen503.http.HttpApi;
@@ -37,35 +47,38 @@ public final class Main {
                     "Port must be in range 1..65535");
         }
 
-        // Shared temporary in-memory storage.
-        MessageRepository repository =
-                new InMemoryMessageRepository();
+        // Persistent SQL Server storage is the default. Memory mode is an explicit, insecure
+        // option for original unit tests / offline demos, never an automatic fallback.
+        String storage = System.getenv().getOrDefault("CSEN503_STORAGE", "sqlserver").trim();
+        boolean inMemory = storage.equalsIgnoreCase("memory");
+        if (!inMemory && !storage.equalsIgnoreCase("sqlserver")) {
+            throw new IllegalArgumentException("CSEN503_STORAGE must be sqlserver or memory");
+        }
+        if (!inMemory) DatabaseVerifier.verify();
 
-        // Student 3: Group management.
-        GroupChatServiceImpl groupChats =
-                new GroupChatServiceImpl(
-                        new InMemoryGroupMembershipStore());
+        MessageRepository repository = inMemory
+                ? new InMemoryMessageRepository() : new SqlServerMessageRepository();
+        GroupMembershipStore memberships = inMemory
+                ? new InMemoryGroupMembershipStore() : new SqlServerGroupMembershipStore();
+        PrivateConversationStore conversations = inMemory
+                ? new InMemoryPrivateConversationStore() : new SqlServerPrivateConversationStore();
+        AuthenticationService auth = inMemory ? null : new SqlServerAuthenticationService();
+        LiveSessionRegistry liveSessions = inMemory ? null : new LiveSessionRegistry(auth);
+        boolean secureCookie = "true".equalsIgnoreCase(System.getenv("CSEN503_COOKIE_SECURE"));
 
-        ChatService chats =
-                new ChatService(repository, groupChats);
-
-        // Student 1: WebSocket connections.
-        ConnectionManager connections =
-                new ConnectionManager();
-
-        // Student 2: SSE and server monitoring.
-        SseHandler sse = new SseHandler();
-
-        MessageBroadcaster broadcaster =
-                new MessageBroadcaster(connections, sse);
-
+        GroupChatServiceImpl groupChats = new GroupChatServiceImpl(memberships);
+        ChatService chats = new ChatService(repository, groupChats);
+        ConnectionManager connections = new ConnectionManager();
+        SseHandler sse = new SseHandler(auth, liveSessions);
+        MessageBroadcaster broadcaster = new MessageBroadcaster(connections, sse);
         ServerMetrics metrics = new ServerMetrics();
 
         // Recipient-based delivery for private and group messages.
         MessageDelivery liveDelivery =
             (recipientUserId, message) -> {
 
-                // Deliver to the recipient's WebSocket sessions.
+                // Reject/close expired sessions before any private/group delivery.
+                if (liveSessions != null) liveSessions.ensureActiveForUser(recipientUserId);
                 connections.sendToUser(
                         recipientUserId,
                         MessageEventJson.chatEvent(message));
@@ -85,7 +98,7 @@ public final class Main {
 
         PrivateMessagingService privateMessaging =
                 new PrivateMessagingService(
-                    new InMemoryPrivateConversationStore(),
+                    conversations,
                     repository,
                     liveDelivery);
 
@@ -99,7 +112,8 @@ public final class Main {
 
             new HttpApi(chats, broadcaster, metrics).register(config);
 
-            new PrivateHttpApi(privateMessaging, metrics).register(config);
+            new PrivateHttpApi(privateMessaging, metrics, auth).register(config);
+            if (auth != null) new AuthHttpApi(auth, secureCookie, liveSessions).register(config);
 
             new WebSocketHandler(
                     chats,
@@ -107,7 +121,9 @@ public final class Main {
                     privateMessaging,
                     groupMessaging,
                     broadcaster,
-                    metrics
+                    metrics,
+                    auth,
+                    liveSessions
             ).register(config);
 
             new GroupHttpApi(
@@ -115,7 +131,8 @@ public final class Main {
                         groupChats,
                         groupMessaging,
                         sync),
-                    metrics
+                    metrics,
+                    auth
             ).register(config);
 
             sse.register(config);
@@ -152,8 +169,14 @@ public final class Main {
             "Performance testing: http://localhost:" +
             port + "/performance-test.html");
 
-        System.out.println(
-            "WARNING: /ws/user uses unverified test IDs.");
+        System.out.println("[Storage] " + (inMemory
+                ? "memory (TEST ONLY, identities are unverified)" : "sqlserver (persistent, authenticated)"));
+        if (!inMemory) {
+            System.out.println("Login and registration: POST /api/auth/login, POST /api/auth/register");
+            System.out.println("Browser user messaging: /ws-users-test.html");
+        } else {
+            System.out.println("WARNING: Memory mode accepts unverified userId parameters; dev use only.");
+        }
 
         System.out.println(
             "On a phone, replace localhost with your laptop LAN IPv4 address.");

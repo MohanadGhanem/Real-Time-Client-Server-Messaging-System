@@ -1,3 +1,5 @@
+> **15 December 2026 integration update:** SQL Server storage and Student 4's authentication are now wired into `Main.java` in this integration branch. SQL Server is the default; see [SQL Server + authentication integration guide](docs/STUDENT1_SQLSERVER_AUTH_INTEGRATION.md). The old in-memory test mode is available only with `CSEN503_STORAGE=memory`. A live SQL Server test and four-phone demonstration are still required before calling the integration complete.
+
 # Student 1 — Step 4: Private + Group WebSocket Routing
 
 **New:** User-ID-to-session routing, private message delivery, Student 3 group
@@ -157,3 +159,16 @@ git push origin student1-server
 Make a GitHub Pull Request from `student1-server` into `main`, review and merge.
 
 References: https://javalin.io/documentation
+
+
+## Frontend handoff (Student 3)
+
+The authenticated private conversation-list and history endpoints are documented alongside
+the two proposed protocol-specific frontend pages in
+[`docs/STUDENT3_FRONTEND_API_HANDOFF.md`](docs/STUDENT3_FRONTEND_API_HANDOFF.md).
+
+Run `test-private-history.bat` (Windows) or `sh test-private-history.sh` (Unix)
+for standalone service/authorization checks; `test-sqlserver.bat` must also be run
+on a **disposable development SQL Server database** after setting
+`CSEN503_SQL_TEST_CONFIRM=development`. Existing public `ws-test.html` / `sse-test.html`
+are **demo pages**, not the new authenticated chat frontend.

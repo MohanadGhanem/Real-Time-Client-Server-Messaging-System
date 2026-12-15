@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Student 1. Two kinds of connections live on the same Javalin server:
  *   userId=0: the old unauthenticated PUBLIC /ws demo;
- *   userId>0: temporary user-ID /ws/user test sessions, to be replaced by auth.
+ *   userId>0: private/group /ws/user sessions; identity comes from validated login in SQL mode.
  * Each session has its own ID and queue; one user can have several sessions.
  * Group delivery calls sendToUser(), which only QUEUES messages, never writes
  * to a socket while GroupMessagingService's send lock is held.
@@ -56,7 +56,7 @@ public final class ConnectionManager {
         register(connectionId, 0L, displayName, sender);
     }
 
-    /** Temporary *test* user identity. Real code must verify login first. */
+    /** The caller must validate identity first (WebSocketHandler does so in SQL mode). */
     public void addForUser(String connectionId, long userId, String displayName, TextSender sender) {
         if (userId <= 0) throw new IllegalArgumentException("userId must be positive");
         register(connectionId, userId, displayName, sender);

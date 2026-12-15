@@ -16,7 +16,8 @@ public final class Database {
     private Database() { }
 
     public static Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASSWORD);
+        return USER.isBlank() ? DriverManager.getConnection(URL)
+                              : DriverManager.getConnection(URL, USER, PASSWORD);
     }
 
     /** SQL Server error 2601/2627: a UNIQUE or PRIMARY KEY rule was broken. */

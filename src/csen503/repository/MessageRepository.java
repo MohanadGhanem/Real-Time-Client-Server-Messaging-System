@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Storage interface. ChatService should not know whether messages are stored
- * in an ArrayList or by Student 4's Python + SQLite service.
+ * in an ArrayList or Student 4's SQL Server repository.
  */
 public interface MessageRepository {
     ChatMessage save(long conversationId, String sender, String text);
@@ -21,4 +21,10 @@ public interface MessageRepository {
 
     /** (Student 3) Messages of a conversation with id strictly greater than afterId, oldest first. */
     List<ChatMessage> findAfter(long conversationId, long afterId);
+
+    /** Bounded, ascending message retrieval for HTTP history pagination. */
+    default List<ChatMessage> findAfterLimited(long conversationId, long afterId, int limit) {
+        if (limit < 1 || limit > 101) throw new IllegalArgumentException("limit must be 1-101");
+        return findAfter(conversationId, afterId).stream().limit(limit).toList();
+    }
 }

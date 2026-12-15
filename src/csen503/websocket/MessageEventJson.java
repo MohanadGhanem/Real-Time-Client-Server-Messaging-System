@@ -31,7 +31,8 @@ public final class MessageEventJson {
         return "{\"type\":\"system.error\",\"text\":" + jsonString(text == null ? "Invalid request" : text) + "}";
     }
     private static String nullableJsonString(String s) { return s == null ? "null" : jsonString(s); }
-    private static String jsonString(String value) {
+    /** Shared JSON string escaping for HTTP history and WebSocket message formats. */
+    public static String jsonString(String value) {
         StringBuilder out = new StringBuilder("\"");
         for (char c : value.toCharArray()) {
             switch (c) {

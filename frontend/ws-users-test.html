@@ -20,13 +20,21 @@ button:disabled{opacity:.45;cursor:default}
 </head>
 <body><main>
 <h1>Step 4 — Private and Group WebSocket Test</h1>
-<p class="warning">Development-only identities: anyone can type another user's ID. Do not use this endpoint as authenticated private messaging until Student 4's login is integrated.</p>
+<p class="warning" id="identityNote">Loading session status…</p>
+<section id="authPanel" hidden>
+<h2>Account — SQL Server mode</h2>
+<div class="grid"><div><label for="username">Username</label><input id="username" maxlength="32" autocomplete="username" value="ahmed"></div><div><label for="displayName">Display name (for registration)</label><input id="displayName" maxlength="24" value="Ahmed"></div></div>
+<label for="password">Password</label><input type="password" id="password" autocomplete="current-password" minlength="6">
+<button id="login">Log in</button> <button id="register">Register account</button> <button id="logout" hidden>Log out</button>
+<strong id="authStatus">Not logged in</strong>
+<p><small>Use a different browser profile or phone for each user. Login uses a temporary HttpOnly session cookie.</small></p>
+</section>
 <section><h2>1. Connect as a test user</h2>
 <div class="grid">
 <div><label for="userId">Numeric user ID</label><input type="number" min="1" step="1" id="userId" value="1"></div>
 <div><label for="name">Name (test only)</label><input id="name" value="Ahmed" maxlength="24"></div>
 </div><button id="connect">Connect / Reconnect</button> <strong id="status">Not connected</strong>
-<p><small>Open separate tabs for User 1, User 2 and User 3. The same user can connect from two tabs.</small></p></section>
+<p><small>In SQL mode, identity comes from your login cookie, not these test fields. Open different browser profiles/phones for different users; tabs normally share the same login.</small></p></section>
 <section><h2>2. Send a private message</h2>
 <div class="grid"><div><label for="recipient">Recipient user ID</label><input id="recipient" type="number" min="1" value="2"></div>
 <div><label for="privateText">Message</label><input id="privateText" value="Hi Sara!" maxlength="2000"></div></div>
@@ -46,21 +54,23 @@ button:disabled{opacity:.45;cursor:default}
 <p><small>Only members other than the sender receive the live event. The member checks and storage are Student 3's existing code; its messages can also be sent with <code>POST /api/groups/messages</code>.</small></p></section>
 <section><h2>4. Events</h2><div id="events" role="log" aria-live="polite"></div>
 <button id="retry" disabled>Retry last send with SAME clientMessageId</button>
-<p><small>On retry, you should receive an ACK with <code>duplicate=true</code>; recipients should not receive another live message. All data is still in memory and resets when Java restarts. <a href="/ws-test.html">Old public broadcast test</a>.</small></p></section>
+<p><small>On retry, you should receive an ACK with <code>duplicate=true</code>; recipients should not receive another live message. In SQL Server mode, messages persist after Java restarts. <a href="/ws-test.html">Public demo</a>.</small></p></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const scheme=location.protocol==='https:'?'wss':'ws';
-let ws=null,lastSend=null,unloading=false,autoTimer=null;
+let ws=null,lastSend=null,unloading=false,autoTimer=null,loginRequired=true,activeUser=null;
 function log(v){$('events').textContent+=(typeof v==='string'?v:JSON.stringify(v))+'\n';$('events').scrollTop=$('events').scrollHeight;}
 function uuid(){return (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);}
 function connected(){return ws?.readyState===WebSocket.OPEN;}
 function setButtons(ok){$('privateSend').disabled=!ok;$('groupSend').disabled=!ok;}
 function connect(){
-  clearTimeout(autoTimer);const id=Number($('userId').value);const name=$('name').value.trim();
+  clearTimeout(autoTimer);
+  if(loginRequired && !activeUser){log('Log in before connecting');return;}
+  const id=Number($('userId').value);const name=$('name').value.trim();
   if(!Number.isSafeInteger(id)||id<=0||name.length<1||name.length>24){log('Enter positive user ID and a name of 1–24 chars');return;}
   if(ws)ws.close();
-  const current=new WebSocket(`${scheme}://${location.host}/ws/user?userId=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
+  const current=new WebSocket(`${scheme}://${location.host}/ws/user${loginRequired ? '' : '?userId='+encodeURIComponent(id)+'&name='+encodeURIComponent(name)}`);
   ws=current;$('status').textContent='Connecting';setButtons(false);
   current.onopen=()=>{if(ws!==current)return;$('status').textContent=`Connected as User ${id}`;setButtons(true);log(`Connected as ${name} (test user ${id})`);};
   current.onmessage=e=>{if(ws!==current)return;try{
@@ -69,7 +79,7 @@ function connect(){
     else if(data.type==='message.ack')log(`ACK ${data.kind} id=${data.message.id} duplicate=${data.duplicate} conversation=${data.message.conversationId}`);
     else log(data);
   }catch{log(e.data);}};
-  current.onclose=e=>{if(ws!==current)return;$('status').textContent=`Disconnected (code ${e.code})`;setButtons(false);log(`Socket closed code=${e.code} reason=${e.reason||'none'}`);if(!unloading && e.code!==1008)autoTimer=setTimeout(connect,2000);};
+  current.onclose=e=>{if(ws!==current)return;$('status').textContent=`Disconnected (code ${e.code})`;setButtons(false);log(`Socket closed code=${e.code} reason=${e.reason||'none'}`);if(!unloading && (!loginRequired || activeUser) && e.code!==1008)autoTimer=setTimeout(connect,2000);};
   current.onerror=()=>{if(ws===current)log('Socket error. Check the Java terminal.');};
 }
 function send(payload){if(!connected()){log('Connect first');return;}lastSend=payload;ws.send(JSON.stringify(payload));$('retry').disabled=false;log('SENT '+JSON.stringify(payload));}
@@ -85,6 +95,42 @@ $('createGroup').onclick=async()=>{
  }catch(e){log('Could not create group: '+e.message);}
 };
 window.addEventListener('pagehide',()=>{unloading=true;clearTimeout(autoTimer);ws?.close();});
-connect();
+async function requestAuth(endpoint, payload){
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||`HTTP ${response.status}`);
+  return result;
+}
+function setCurrentUser(user){
+  activeUser=user;
+  $('userId').disabled=!!user;
+  $('name').disabled=!!user;
+  $('logout').hidden=!user;
+  $('login').disabled=!!user;
+  $('register').disabled=!!user;
+  $('authStatus').textContent=user?`Logged in: ${user.displayName} (#${user.userId})`:'Not logged in';
+  if(user){$('userId').value=user.userId;$('name').value=user.displayName;connect();}
+  else{clearTimeout(autoTimer);if(ws)ws.close();setButtons(false);}
+}
+$('login').onclick=async()=>{
+  try{const r=await requestAuth('/api/auth/login',{username:$('username').value,password:$('password').value});setCurrentUser(r.user);log('Login successful');}
+  catch(e){log('LOGIN FAILED: '+e.message);}
+};
+$('register').onclick=async()=>{
+  try{await requestAuth('/api/auth/register',{username:$('username').value,displayName:$('displayName').value,password:$('password').value});log('Account created. Click Log in.');}
+  catch(e){log('REGISTRATION FAILED: '+e.message);}
+};
+$('logout').onclick=async()=>{
+  try{await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});setCurrentUser(null);log('Logged out');}
+  catch(e){log('Logout failed: '+e.message);}
+};
+(async()=>{
+  try{
+    const r=await fetch('/api/auth/me',{credentials:'same-origin'});
+    if(r.status===404){loginRequired=false;$('identityNote').textContent='MEMORY DEMO: test IDs are unverified; do not use for private data.';connect();return;}
+    loginRequired=true;$('authPanel').hidden=false;$('identityNote').textContent='SQL Server mode: authenticate before connecting.';
+    if(r.ok){const body=await r.json();setCurrentUser(body.user);}
+  }catch(e){$('identityNote').textContent='Could not reach Java server';log(e.message);}
+})();
 </script>
 </body></html>

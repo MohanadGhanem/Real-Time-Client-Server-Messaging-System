@@ -94,6 +94,27 @@ public class SqlServerMessageRepository implements MessageRepository {
         }
     }
 
+    @Override
+    public List<ChatMessage> findAfterLimited(long conversationId, long afterId, int limit) {
+        if (limit < 1 || limit > 101) throw new IllegalArgumentException("limit must be 1-101");
+        String sql = "SELECT TOP (?) id, conversation_id, sender_user_id, sender, [text], "
+                + "client_message_id, created_at FROM dbo.messages "
+                + "WHERE conversation_id = ? AND id > ? ORDER BY id ASC";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, limit);
+            ps.setLong(2, conversationId);
+            ps.setLong(3, afterId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<ChatMessage> result = new ArrayList<>();
+                while (rs.next()) result.add(toMessage(rs));
+                return List.copyOf(result);
+            }
+        } catch (SQLException e) {
+            throw translate(e, "Could not load private message history");
+        }
+    }
+
     // ---------- helpers ----------
 
     private ChatMessage insert(Connection conn, long conversationId, Long senderUserId,
