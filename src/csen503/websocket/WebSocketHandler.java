@@ -1,6 +1,14 @@
 package csen503.websocket;
 
 import csen503.service.MessageBroadcaster;
+import csen503.auth.AuthException;
+import csen503.auth.AuthenticatedRequest;
+import csen503.auth.AuthenticatedUser;
+import csen503.auth.AuthenticationService;
+import csen503.auth.LiveSessionRegistry;
+import csen503.auth.SessionCookie;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,10 +24,8 @@ import csen503.monitoring.ServerMetrics;
 /**
  * Student 1 WebSocket endpoints:
  * /ws       : original PUBLIC plain-text chat demo, fully backward compatible.
- * /ws/user  : PRIVATE and GROUP JSON test protocol; userId in URL is fake/demo!
- *
- * Authentication, trusted user IDs and permanent storage must be integrated
- * before exposing /ws/user as a real messaging service.
+ * /ws/user  : PRIVATE and GROUP JSON; SQL Server mode resolves user from the login cookie.
+ *              In explicit memory-only demo mode, the old test query parameters remain.
  */
 public final class WebSocketHandler {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -29,6 +35,10 @@ public final class WebSocketHandler {
     private final ServerMetrics metrics;
     private final PrivateMessagingService privateMessaging;
     private final GroupMessagingService groupMessaging;
+    private final AuthenticationService auth;
+    private final LiveSessionRegistry liveSessions;
+    private final Map<String, String> sessionTokens = new ConcurrentHashMap<>();
+    private final Map<String, Runnable> sessionClosers = new ConcurrentHashMap<>();
 
     public WebSocketHandler(
             ChatOperations chat,
@@ -48,12 +58,22 @@ public final class WebSocketHandler {
             MessageBroadcaster broadcaster,
             ServerMetrics metrics) {
 
+        this(chat, connections, privateMessaging, groupMessaging, broadcaster, metrics, null, null);
+    }
+
+    public WebSocketHandler(
+            ChatOperations chat, ConnectionManager connections,
+            PrivateMessagingService privateMessaging, GroupMessagingService groupMessaging,
+            MessageBroadcaster broadcaster, ServerMetrics metrics,
+            AuthenticationService auth, LiveSessionRegistry liveSessions) {
         this.chat = chat;
         this.connections = connections;
         this.privateMessaging = privateMessaging;
         this.groupMessaging = groupMessaging;
         this.broadcaster = broadcaster;
         this.metrics = metrics;
+        this.auth = auth;
+        this.liveSessions = liveSessions;
     }
 
     public void register(JavalinConfig config) {
@@ -100,34 +120,80 @@ public final class WebSocketHandler {
             ws.onError(ctx -> failure(ctx.sessionId(), ctx.error()));
         });
 
-        // Step 4 temporary ID-based route. URLs are NOT authentication!
+        // Secure user route in SQL Server mode (test IDs only in explicit memory mode).
         config.routes.ws("/ws/user", ws -> {
             ws.onConnect(ctx -> {
-                String name = ctx.queryParam("name");
-                name = name == null ? "" : name.trim();
-                String userIdParam = ctx.queryParam("userId");
-                long userId;
-                try {
-                    userId = Long.parseLong(userIdParam == null ? "" : userIdParam.trim());
-                } catch (NumberFormatException badId) {
-                    ctx.closeSession(1008, "Invalid test user ID");
-                    return;
-                }
-                if (userId <= 0 || name.isEmpty() || name.length() > 24) {
-                    ctx.closeSession(1008, "Positive userId and name (1-24 chars) required");
-                    return;
+                final String name;
+                final long userId;
+                if (auth != null) {
+                    if (!AuthenticatedRequest.sameOrigin(ctx.header("Origin"), ctx.header("Host"))) {
+                        ctx.closeSession(1008, "Cross-origin WebSocket rejected");
+                        return;
+                    }
+                    String token = SessionCookie.tokenFrom(ctx.header("Cookie"));
+                    try {
+                        AuthenticatedUser account = auth.requireUser(token);
+                        userId = account.userId();
+                        name = account.displayName();
+                    } catch (AuthException invalid) {
+                        ctx.closeSession(1008, "Login required");
+                        return;
+                    } catch (RuntimeException failure) {
+                        ctx.closeSession(1011, "Authentication unavailable");
+                        return;
+                    }
+                    // Store session credentials in server memory, never in URL or client messages.
+                    final String connectionId = ctx.sessionId();
+                    final long ownerId = userId;
+                    Runnable closeSocket = () -> {
+                        // Remove user routing synchronously before the socket's asynchronous close event.
+                        connections.remove(connectionId);
+                        ctx.closeSession(1008, "Session ended");
+                    };
+                    sessionTokens.put(connectionId, token);
+                    sessionClosers.put(connectionId, closeSocket);
+                    liveSessions.register(ownerId, token, closeSocket);
+                } else {
+                    // Optional in-memory test mode, never enabled by default.
+                    String requested = ctx.queryParam("name");
+                    name = requested == null ? "" : requested.trim();
+                    String requestedId = ctx.queryParam("userId");
+                    long parsed;
+                    try { parsed = Long.parseLong(requestedId == null ? "" : requestedId.trim()); }
+                    catch (NumberFormatException badId) { parsed = -1; }
+                    if (parsed <= 0 || name.isEmpty() || name.length() > 24) {
+                        ctx.closeSession(1008, "Positive test userId and name required");
+                        return;
+                    }
+                    userId = parsed;
                 }
                 connections.addForUser(ctx.sessionId(), userId, name, ctx::send);
-                System.out.printf("[WebSocket user] TEST user=%d %s connected session=%s (%d sessions for user)%n",
+                System.out.printf("[WebSocket user] %suser=%d %s connected session=%s (%d sessions for user)%n",
+                        auth == null ? "TEST " : "authenticated ",
                         userId, name, ctx.sessionId(), connections.activeForUser(userId));
                 connections.sendTo(ctx.sessionId(),
-                    "{\"type\":\"system.ready\",\"text\":\"Temporary test identity; NOT authenticated\",\"userId\":" + userId + "}");
+                    "{\"type\":\"system.ready\",\"text\":\"" +
+                    (auth == null ? "Temporary test identity; NOT authenticated" : "Authenticated session ready") +
+                    "\",\"userId\":" + userId + "}");
             });
             ws.onMessage(ctx -> {
                 ConnectionManager.Client sender = connections.find(ctx.sessionId());
                 if (sender == null || sender.userId() <= 0) {
-                    ctx.send(MessageEventJson.errorEvent("Test user connection is not registered"));
+                    ctx.send(MessageEventJson.errorEvent("User connection is not registered"));
                     return;
+                }
+                if (auth != null) {
+                    try {
+                        AuthenticatedUser verified = auth.requireUser(sessionTokens.get(ctx.sessionId()));
+                        if (verified.userId() != sender.userId()) throw new AuthException(
+                                AuthException.Reason.UNAUTHENTICATED, "Session identity changed");
+                    } catch (AuthException expired) {
+                        ctx.closeSession(1008, "Session expired; log in again");
+                        return;
+                    } catch (RuntimeException unavailable) {
+                        ctx.closeSession(1011, "Authentication unavailable");
+                        return;
+                    }
                 }
                 try {
                     JsonNode req = JSON.readTree(ctx.message());
@@ -191,6 +257,10 @@ public final class WebSocketHandler {
 
     private void close(String id, int status, String reason) {
         ConnectionManager.Client client = connections.find(id);
+        String token = sessionTokens.remove(id);
+        Runnable closer = sessionClosers.remove(id);
+        if (token != null && closer != null && client != null && liveSessions != null)
+            liveSessions.unregister(client.userId(), token, closer);
         connections.remove(id);
         System.out.printf("[WebSocket] %s disconnected session=%s code=%d reason=%s (%d active)%n",
                 client == null ? "unregistered" : client.displayName(), id, status, reason, connections.activeCount());

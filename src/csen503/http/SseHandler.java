@@ -2,12 +2,32 @@ package csen503.http;
 
 import io.javalin.config.JavalinConfig;
 import io.javalin.http.sse.SseClient;
+import csen503.auth.AuthException;
+import csen503.auth.AuthenticationService;
+import csen503.auth.AuthenticatedRequest;
+import csen503.auth.AuthenticatedUser;
+import csen503.auth.LiveSessionRegistry;
+import csen503.auth.SessionCookie;
 
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
 
 public class SseHandler {
+
+    private final AuthenticationService auth;
+    private final LiveSessionRegistry liveSessions;
+    private final Map<SseClient, String> tokens = new ConcurrentHashMap<>();
+    private final Map<SseClient, Runnable> revocationCallbacks = new ConcurrentHashMap<>();
+    private final Map<SseClient, Long> userIds = new ConcurrentHashMap<>();
+
+    public SseHandler() { this(null, null); }
+
+    public SseHandler(AuthenticationService auth, LiveSessionRegistry liveSessions) {
+        this.auth = auth;
+        this.liveSessions = liveSessions;
+    }
+
 
     private final Set<SseClient> publicClients =
             ConcurrentHashMap.newKeySet();
@@ -58,28 +78,49 @@ public class SseHandler {
         config.routes.sse("/events/user", client -> {
 
             long userId;
-
-            try {
-
-                userId = Long.parseLong(
-                        client.ctx().queryParam("userId"));
-
-                if (userId <= 0) {
-                    throw new NumberFormatException();
+            String token = null;
+            if (auth != null) {
+                try {
+                    token = SessionCookie.tokenFrom(client.ctx().header("Cookie"));
+                    AuthenticatedUser user = AuthenticatedRequest.require(auth, client.ctx().header("Cookie"));
+                    userId = user.userId();
+                } catch (AuthException invalid) {
+                    client.sendEvent("system.error", "Login required");
+                    client.close();
+                    return;
+                } catch (RuntimeException failure) {
+                    client.sendEvent("system.error", "Authentication unavailable");
+                    client.close();
+                    return;
                 }
-
-            } catch (NumberFormatException e) {
-
-                client.sendEvent("system.error",
-                        "Positive userId required");
-
-                client.close();
-                return;
+            } else {
+                // Explicit memory-only demo mode; never trust this in SQL Server mode.
+                try {
+                    userId = Long.parseLong(client.ctx().queryParam("userId"));
+                    if (userId <= 0) throw new NumberFormatException();
+                } catch (NumberFormatException e) {
+                    client.sendEvent("system.error", "Positive test userId required");
+                    client.close();
+                    return;
+                }
             }
 
             client.keepAlive();
 
             client.onClose(() -> removeClient(client));
+            if (auth != null) {
+                final String sessionToken = token;
+                final long ownerId = userId;
+                Runnable closeSession = () -> {
+                    // Remove the SSE recipient mapping before another delivery is queued.
+                    removeClient(client);
+                    client.close();
+                };
+                tokens.put(client, sessionToken);
+                userIds.put(client, ownerId);
+                revocationCallbacks.put(client, closeSession);
+                liveSessions.register(ownerId, sessionToken, closeSession);
+            }
 
             pendingMessages.put(
                     client,
@@ -96,12 +137,10 @@ public class SseHandler {
                 return sessions;
             });
 
-            System.out.println("[SSE user] TEST user="
-                    + userId + " connected ("
-                    + activeCount() + " active)");
-
-            sendEvent(client, "connected",
-                    "Temporary test identity; NOT authenticated");
+            System.out.println("[SSE user] " + (auth == null ? "TEST " : "authenticated ") + "user="
+                    + userId + " connected (" + activeCount() + " active)");
+            sendEvent(client, "connected", auth == null
+                    ? "Temporary test identity; NOT authenticated" : "Authenticated session ready");
         });
 
         scheduler.scheduleAtFixedRate(
@@ -122,7 +161,7 @@ public class SseHandler {
 
     // Queue a private/group message for one specific user.
     public int sendToUser(long userId, String message) {
-
+        if (auth != null) liveSessions.ensureActiveForUser(userId);
         Set<SseClient> sessions = userClients.get(userId);
 
         if (sessions == null) {
@@ -227,6 +266,11 @@ public class SseHandler {
     }
 
     private void removeClient(SseClient client) {
+        String token = tokens.remove(client);
+        Long userId = userIds.remove(client);
+        Runnable callback = revocationCallbacks.remove(client);
+        if (token != null && userId != null && liveSessions != null)
+            liveSessions.unregister(userId, token, callback);
 
         boolean removed = publicClients.remove(client);
 
@@ -234,10 +278,10 @@ public class SseHandler {
             removed = true;
         }
 
-        for (Long userId : userClients.keySet()) {
+        for (Long keyUserId : userClients.keySet()) {
 
             userClients.computeIfPresent(
-                    userId, (id, sessions) -> {
+                    keyUserId, (id, sessions) -> {
 
                 sessions.remove(client);
 

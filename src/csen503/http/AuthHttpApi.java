@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import csen503.auth.AuthException;
+import csen503.auth.LiveSessionRegistry;
 import csen503.auth.AuthenticatedUser;
 import csen503.auth.AuthenticationService;
 import csen503.auth.SessionCookie;
@@ -22,16 +23,22 @@ public final class AuthHttpApi {
 
     private final AuthenticationService auth;
     private final boolean secureCookie;
+    private final LiveSessionRegistry liveSessions;
 
     /** Local HTTP demo: the cookie is not marked Secure. */
     public AuthHttpApi(AuthenticationService auth) {
-        this(auth, false);
+        this(auth, false, null);
     }
 
     /** Pass true when the server is reached over HTTPS. */
     public AuthHttpApi(AuthenticationService auth, boolean secureCookie) {
+        this(auth, secureCookie, null);
+    }
+
+    public AuthHttpApi(AuthenticationService auth, boolean secureCookie, LiveSessionRegistry liveSessions) {
         this.auth = auth;
         this.secureCookie = secureCookie;
+        this.liveSessions = liveSessions;
     }
 
     public void register(JavalinConfig config) {
@@ -99,7 +106,9 @@ public final class AuthHttpApi {
             return;
         }
         try {
-            auth.logout(SessionCookie.tokenFrom(ctx.header("Cookie")));
+            String token = SessionCookie.tokenFrom(ctx.header("Cookie"));
+            auth.logout(token);
+            if (liveSessions != null) liveSessions.revoke(token);
         } catch (RuntimeException e) {
             serverError(ctx, e);
             return;

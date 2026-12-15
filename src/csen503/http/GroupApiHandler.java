@@ -53,8 +53,18 @@ public final class GroupApiHandler {
 
     /** method is "GET" or "POST"; rawQuery is the part after "?" (still URL-encoded, may be null). */
     public Response handle(String method, String path, String rawQuery, String contentType, String body) {
+        return handle(method, path, rawQuery, contentType, body, null, null);
+    }
+
+    /** Authenticated HTTP adapter supplies a trusted actor, overriding any caller-supplied IDs. */
+    public Response handle(String method, String path, String rawQuery, String contentType, String body,
+                           Long verifiedUserId, String verifiedDisplayName) {
         try {
             Map<String, String> p = params(method, rawQuery, contentType, body);
+            if (verifiedUserId != null) {
+                p.put("userId", Long.toString(verifiedUserId));
+                p.put("sender", verifiedDisplayName);
+            }
             long user = number(p, "userId");
 
             if (path.equals("/api/groups") && method.equals("GET")) {

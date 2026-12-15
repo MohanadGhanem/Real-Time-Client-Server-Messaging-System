@@ -4,10 +4,16 @@ import csen503.model.ChatMessage;
 import csen503.repository.MessageRepository;
 import csen503.repository.PrivateConversationStore;
 import csen503.repository.SaveResult;
+import csen503.repository.PrivateConversation;
+import java.util.List;
+import java.util.NoSuchElementException;
 
 /** Student 1. Private messages: check IDs, save exactly once, then queue live delivery. */
 public final class PrivateMessagingService {
     public record PrivateSendResult(ChatMessage message, boolean duplicate) {}
+
+    public record HistoryPage(long conversationId, List<ChatMessage> messages,
+                              long nextAfterId, boolean hasMore) {}
 
     private final PrivateConversationStore conversations;
     private final MessageRepository repository;
@@ -19,6 +25,30 @@ public final class PrivateMessagingService {
         this.conversations = conversations;
         this.repository = repository;
         this.delivery = delivery;
+    }
+
+    /** The logged-in user can only discover conversations they participate in. */
+    public List<PrivateConversation> listConversations(long userId) {
+        if (userId <= 0) throw new IllegalArgumentException("User ID must be positive");
+        return conversations.findByUser(userId);
+    }
+
+    /** A missing or unauthorized conversation produces the same 404-style exception. */
+    public HistoryPage history(long userId, long conversationId, long afterId, int limit) {
+        if (userId <= 0 || conversationId <= 0) {
+            throw new IllegalArgumentException("User and conversation IDs must be positive");
+        }
+        if (afterId < 0) throw new IllegalArgumentException("afterId must be zero or greater");
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("limit must be 1-100");
+        if (!conversations.isParticipant(conversationId, userId)) {
+            throw new NoSuchElementException("Private conversation not found");
+        }
+        // Fetch one additional row to report whether the client should request another page.
+        List<ChatMessage> found = repository.findAfterLimited(conversationId, afterId, limit + 1);
+        boolean hasMore = found.size() > limit;
+        List<ChatMessage> page = List.copyOf(found.subList(0, Math.min(limit, found.size())));
+        long nextAfterId = page.isEmpty() ? afterId : page.get(page.size() - 1).id();
+        return new HistoryPage(conversationId, page, nextAfterId, hasMore);
     }
 
     public PrivateSendResult send(long senderUserId, String senderName, long recipientUserId,
