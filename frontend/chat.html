@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0012"><title>Linkline · Chats</title>
+<link rel="stylesheet" href="/chat.css">
+</head>
+<body class="app-body" id="appBody">
+<main class="app-shell" aria-label="Messaging application">
+  <aside class="sidebar" aria-label="Conversations">
+    <div class="sidebar-head">
+      <div class="sidebar-top">
+        <h1>Chats</h1>
+        <div class="head-actions">
+          <button class="icon-btn" id="refreshChats" title="Refresh chats" aria-label="Refresh chats" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/></svg></button>
+          <button class="icon-btn" id="newChat" title="New chat or group" aria-label="New chat or group" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+      </div>
+      <label class="search-bar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span class="sr-only">Search conversations</span><input type="search" id="searchChats" placeholder="Search or start a new chat" autocomplete="off"/></label>
+      <div class="chips" aria-label="Chat filters"><button class="chip active" type="button" data-filter="all">All</button><button class="chip" type="button" data-filter="private">Private</button><button class="chip" type="button" data-filter="group">Groups</button></div>
+    </div>
+    <div class="list-status"><span><span class="live-dot" id="liveDot"></span><span id="connectionStatus">Connecting…</span></span><span id="protocolTag">WebSocket</span></div>
+    <div class="conversation-list" id="conversationList" aria-label="Chat list"><div class="list-empty">Loading your conversations…</div></div>
+    <div class="sidebar-bottom">
+      <div class="mini-identity"><div class="avatar a2" id="selfAvatar">?</div><div><strong id="selfName">Account</strong><small id="selfUsername"></small></div></div>
+      <div class="bottom-actions">
+        <button class="icon-btn" id="switchProtocol" type="button" aria-label="Switch communication mode" title="Change communication mode"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 7l4-4M4 7l4 4M20 17H4m16 0-4-4m4 4-4 4"/></svg></button>
+        <button class="icon-btn" id="logout" type="button" aria-label="Log out" title="Log out"><svg class="icon" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 16l4-4-4-4M9 12h9"/></svg></button>
+      </div>
+    </div>
+  </aside>
+  <section class="chat-panel" aria-label="Messages">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-illustration"><svg class="icon" viewBox="0 0 24 24"><path d="M7 10h10M7 14h7"/><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 2-2Z"/></svg></div>
+      <h2>Welcome to Linkline</h2>
+      <p>Choose a conversation from the left, or start a new private chat or group. Your messages stay saved in SQL Server.</p>
+      <p class="hint" id="emptyModeNote">You're connected with WebSocket.</p>
+    </div>
+    <div id="activeChat" class="active-chat" hidden>
+      <header class="chat-head">
+        <button class="icon-btn mobile-back" id="backToChats" title="Back to chats" aria-label="Back to chats" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+        <div class="avatar" id="chatAvatar">?</div>
+        <div><div class="chat-header-name" id="chatTitle"></div><div class="chat-header-desc" id="chatSubtitle"></div></div>
+        <div class="chat-head-spacer"></div>
+      </header>
+      <div class="messages" id="messages" role="log" aria-label="Chat messages" aria-live="polite"></div>
+      <form id="composer" class="composer"><label class="sr-only" for="messageInput">Write a message</label><textarea class="composer-field" id="messageInput" rows="1" maxlength="2000" placeholder="Type a message" required></textarea><button type="submit" id="sendMessage" class="send-btn" title="Send message" aria-label="Send message"><svg class="icon" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button></form>
+      <div class="composer-feedback" id="composerFeedback" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+<dialog class="create-dialog" id="createDialog" aria-labelledby="dialogHeading">
+  <div class="dialog-header"><h2 id="dialogHeading">Start a conversation</h2><button class="icon-btn" type="button" id="closeDialog" aria-label="Close new chat dialog">✕</button></div>
+  <div class="dialog-body">
+    <div class="segmented" role="group" aria-label="Conversation type"><button class="active" id="privateTab" type="button">Private chat</button><button id="groupTab" type="button">New group</button></div>
+    <div class="field" id="groupNameField" hidden><label for="groupName">Group name</label><input id="groupName" maxlength="40" placeholder="e.g. Project team"/></div>
+    <div class="field"><label for="userSearch">Find registered users</label><input type="search" id="userSearch" placeholder="Search name or username" autocomplete="off"/></div>
+    <p class="hint" id="directoryHint">Choose a person to start chatting.</p>
+    <div class="selection-chips" id="selectedMembers" hidden></div>
+    <div class="directory-results" id="directoryResults"><div class="list-empty">Searching users…</div></div>
+    <div class="dialog-error" id="dialogError" role="alert" aria-live="polite"></div>
+    <div class="dialog-actions"><button type="button" class="btn btn-quiet" id="cancelDialog">Cancel</button><button type="button" class="btn btn-primary" id="createConversation" hidden>Create group</button></div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/chat.js" defer></script>
+</body>
+</html>

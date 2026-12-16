@@ -2,6 +2,7 @@ package csen503;
 
 import csen503.http.PrivateHttpApi;
 import csen503.http.AuthHttpApi;
+import csen503.http.UserDirectoryHttpApi;
 import csen503.auth.AuthenticationService;
 import csen503.auth.LiveSessionRegistry;
 import csen503.auth.SqlServerAuthenticationService;
@@ -113,7 +114,10 @@ public final class Main {
             new HttpApi(chats, broadcaster, metrics).register(config);
 
             new PrivateHttpApi(privateMessaging, metrics, auth).register(config);
-            if (auth != null) new AuthHttpApi(auth, secureCookie, liveSessions).register(config);
+            if (auth != null) {
+                new AuthHttpApi(auth, secureCookie, liveSessions).register(config);
+                new UserDirectoryHttpApi(auth).register(config);
+            }
 
             new WebSocketHandler(
                     chats,
@@ -147,7 +151,7 @@ public final class Main {
             "Java server started at http://localhost:" + port);
 
         System.out.println(
-            "Chat: http://localhost:" + port + "/");
+            "App login: http://localhost:" + port + "/");
 
         System.out.println(
             "WebSocket demo: http://localhost:" +

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Group Scalability Benchmark — CSEN503</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1323;--panel:#19263b;--edge:#3b4f69;--text:#edf3fc;--muted:#b9c8db;--green:#34d399}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,Arial,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:18px}main{max-width:1050px;margin:0 auto}
+h1{font-size:1.75rem;margin:0 0 5px}h2{font-size:1.1rem;margin:0 0 12px}h3{font-size:.95rem;margin:0 0 7px}
+section{background:var(--panel);border:1px solid var(--edge);padding:18px;border-radius:12px;margin:15px 0}
+p{color:var(--muted);margin:8px 0 12px}label{display:block;font-weight:650;margin-bottom:4px}
+input,select,button{font:inherit;padding:10px 12px;border-radius:7px;border:1px solid #71829a}
+input,select{width:100%;background:#0d182a;color:var(--text)}button{background:var(--green);color:#062419;border:none;font-weight:700;cursor:pointer}button.secondary{background:#304663;color:var(--text)}button:disabled{opacity:.45;cursor:not-allowed}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:13px}
+.pill{display:inline-block;padding:3px 8px;border:1px solid #5b718f;border-radius:24px;color:#e5f6fb;margin-left:6px;font-size:.8rem}
+.good{color:#77f2bb}.warn{color:#fce7a0}.muted{color:var(--muted)}#status,#summary{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1423;border:1px solid #415571;padding:12px;border-radius:8px;min-height:48px}
+.tablewrap{max-height:340px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:.84rem}th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #40516a;white-space:nowrap}th{position:sticky;top:0;background:#273852}
+code{background:#101e34;padding:2px 4px;border-radius:3px}a{color:#b4dcff}small{color:var(--muted)}
+</style>
+</head>
+<body><main>
+<h1>Group Scalability Benchmark</h1>
+<p>Automated <strong>20 group messages, every 200 ms</strong> by default. Connect separate logged-in accounts as a sender and 1–3 receivers. Each device records unique deliveries and timestamped CSV rows.</p>
+<section>
+<h2>1. Authenticate and select a group</h2>
+<p>All devices must open this page from the <strong>same Java server</strong> (on phones use the laptop's LAN IP, not <code>localhost</code>). Register accounts and create groups at <a href="/ws-users-test.html">Private/group test page</a> if needed.</p>
+<div id="identity" class="warn">Checking login...</div>
+<div id="loginPanel" hidden>
+  <div class="grid"><div><label for="username">Username</label><input id="username" autocomplete="username"></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div></div>
+  <div class="controls"><button id="login">Log in</button></div>
+</div>
+<div class="controls"><button class="secondary" id="refresh">Refresh account and groups</button></div>
+<label for="group">Group (must contain only the test participants)</label><select id="group"><option value="">Log in to load groups</option></select>
+<p id="groupDetail">Create a group with exactly 2, 3 or 4 members (including sender). Use a different group or adjust membership for each run.</p>
+</section>
+<section>
+<h2>2. Set up this test run</h2>
+<div class="grid">
+  <div><label for="protocol">Delivery protocol</label><select id="protocol"><option value="ws">WebSocket</option><option value="sse">HTTP POST + SSE</option></select></div>
+  <div><label for="role">This device</label><select id="role"><option value="receiver">Receiver</option><option value="sender">Sender</option></select></div>
+  <div><label for="runId">Shared run ID (same on all devices)</label><input id="runId" maxlength="20" placeholder="Enter sender's run ID"></div>
+  <div><label for="count">Unique messages</label><input id="count" type="number" min="1" max="100" step="1" value="20"></div>
+  <div><label for="interval">Send interval (ms)</label><input id="interval" type="number" min="50" max="5000" step="10" value="200"></div>
+</div>
+<div class="controls">
+ <button class="secondary" id="newRun">Generate run ID</button>
+ <button id="arm">Arm / connect this device</button>
+ <button id="send" disabled>Start 20-message sender</button>
+ <button class="secondary" id="stop" disabled>Stop sending</button>
+ <button class="secondary" id="disarm">Disconnect</button>
+</div>
+<p><strong>Order:</strong> Receiver devices first: choose matching group/protocol/run ID and click <em>Arm</em>. Sender last: choose role Sender, click <em>Arm</em> and then <em>Start</em>. After all messages arrive, leave the receivers connected for five extra seconds to catch duplicates, then export each device's results.</p>
+<div id="status" role="status" aria-live="polite">Not armed.</div>
+</section>
+<section>
+<h2>3. Results</h2>
+<p class="warn">Clock offsets are estimated against the Java server using 7 HTTP pings per device. End-to-end latency estimates are approximate (Wi-Fi delay and clock-calibration error remain). Per-device receipt counts and intervals are directly measured. This test records <strong>live deliveries only</strong>, not offline synchronization.</p>
+<pre id="summary">No run armed.</pre>
+<div class="controls">
+ <button class="secondary" id="exportCsv" disabled>Download timestamped CSV</button>
+ <button class="secondary" id="exportJson" disabled>Download summary JSON</button>
+ <button class="secondary" id="copySummary" disabled>Copy summary</button>
+</div>
+<div class="tablewrap"><table><thead><tr><th>Sequence</th><th>Event</th><th>Local timestamp (ISO)</th><th>Estimated latency</th><th>Message ID</th></tr></thead><tbody id="events"></tbody></table></div>
+</section>
+<script src="/group-scalability-core.js"></script>
+<script>
+'use strict';
+const C = globalThis.GroupScaleCore;
+const $ = id => document.getElementById(id);
+const encoder = new TextEncoder();
+const csvColumns = ['runId','protocol','role','userId','groupId','conversationId','seq','event','clientMessageId','messageId','localIso','serverEstimatedMs','sentServerMs','estimatedLatencyMs','ackRttMs','duplicate','clockMinRttMs','clockOffsetMs','error'];
+let user=null, groups=[], active=null, armed=false, previousResult=null, channel=null, socket=null, clock=null, records=[], received=new Map(), sent=new Map(), duplicateCount=0, failures=0, testRun=null, stopped=false;
+function warn(msg){$('status').textContent=msg;}
+function details(){const g=groups.find(g=>String(g.id)===$('group').value);return g||null;}
+function freshRun(){const a=new Uint8Array(7);crypto.getRandomValues(a);return 'run-'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');}
+function resetRecords(){records=[];received=new Map();sent=new Map();duplicateCount=0;failures=0;$('events').replaceChildren();update();}
+function chosen(){const g=details();if(!user)throw new Error('Log in first.');if(!g)throw new Error('Choose a group.');const runId=$('runId').value.trim();const count=Number($('count').value);const interval=Number($('interval').value);C.validateSettings(runId,count,interval);if(!g.members.includes(user.userId))throw new Error('You are not in this group.');return {group:g,runId,count,interval,protocol:$('protocol').value,role:$('role').value};}
+async function checkLogin(){const r=await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'});if(r.ok){user=(await r.json()).user;$('identity').textContent=`Logged in as ${user.displayName} (user ID ${user.userId}).`;$('identity').className='good';$('loginPanel').hidden=true;await loadGroups();return;}user=null;groups=[];$('identity').textContent='Please log in with your SQL Server account.';$('identity').className='warn';$('loginPanel').hidden=false;$('group').innerHTML='<option value="">Log in first</option>';$('groupDetail').textContent='Please log in. The test requires SQL Server authentication.';}
+async function loadGroups(){const r=await fetch('/api/groups',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error(`Could not load groups: HTTP ${r.status}`);groups=(await r.json()).groups||[];const keep=$('group').value;$('group').replaceChildren();for(const g of groups){const opt=document.createElement('option');opt.value=g.id;opt.textContent=`${g.name} · group ${g.id} · ${g.members.length} members`; $('group').append(opt);}if(keep&&groups.some(g=>String(g.id)===keep))$('group').value=keep;showGroup();}
+function showGroup(){const g=details();$('groupDetail').textContent=g?`Group ${g.id} · conversation ${g.conversationId} · members ${g.members.join(', ')}. With one sender and ${g.members.length-1} receivers, expected total deliveries: ${(g.members.length-1)*Number($('count').value||20)}.`:'No groups found. Create one in the group test page.';}
+$('group').addEventListener('change',showGroup);$('count').addEventListener('change',showGroup);
+$('refresh').onclick=()=>checkLogin().catch(e=>warn(e.message));
+$('login').onclick=async()=>{try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({username:$('username').value,password:$('password').value})});if(!r.ok){let err=await r.json().catch(()=>({}));throw new Error(err.error||`HTTP ${r.status}`);}$('password').value='';await checkLogin();}catch(e){warn('Login failed: '+e.message);}};
+$('newRun').onclick=()=>{if(active){warn('Disconnect before changing the run ID.');return;}$('runId').value=freshRun();};
+async function calibrate(){let best=null;for(let i=0;i<7;i++){const beforeEpoch=Date.now();const beforePerf=performance.now();const r=await fetch('/api/benchmark/clock',{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error(`Clock calibration endpoint: HTTP ${r.status}. Update HttpApi.java.`);const data=await r.json();const afterPerf=performance.now();const afterEpoch=Date.now();const rtt=afterPerf-beforePerf;if(!Number.isFinite(data.serverEpochMs))throw new Error('Invalid clock response.');const sample={offsetMs:data.serverEpochMs-(beforeEpoch+afterEpoch)/2,minRttMs:rtt};if(!best||rtt<best.minRttMs)best=sample;}return best;}
+function row(ev){records.push(ev);const tr=document.createElement('tr');for(const value of [ev.seq,ev.event,ev.localIso,ev.estimatedLatencyMs==null?'—':Math.round(ev.estimatedLatencyMs)+' ms',ev.messageId??'—']){const td=document.createElement('td');td.textContent=String(value);tr.appendChild(td);}$('events').append(tr);}
+function entry(event,seq,extras={}){const now=Date.now();return {runId:active.runId,protocol:active.protocol,role:active.role,userId:user.userId,groupId:active.group.id,conversationId:active.group.conversationId,seq,event,localIso:new Date(now).toISOString(),serverEstimatedMs:Math.round(now+clock.offsetMs),sentServerMs:null,estimatedLatencyMs:null,ackRttMs:null,duplicate:false,clientMessageId:null,messageId:null,clockMinRttMs:clock.minRttMs.toFixed(2),clockOffsetMs:clock.offsetMs.toFixed(2),error:'',...extras};}
+function incomingMessage(message){if(!armed||!active||active.role!=='receiver')return;const parsed=C.parseMessage(message,active.runId,active.count,active.group.conversationId);if(!parsed)return;const nowServer=Date.now()+clock.offsetMs;const latency=nowServer-parsed.sentServerMs;const isDuplicate=received.has(parsed.seq);if(isDuplicate)duplicateCount++;else received.set(parsed.seq,{at:Date.now(),latency,uncertaintyMs:(clock.minRttMs+parsed.senderClockRttMs)/2});row(entry(isDuplicate?'duplicate':'receive',parsed.seq,{sentServerMs:parsed.sentServerMs,estimatedLatencyMs:Math.round(latency),duplicate:isDuplicate,clientMessageId:message.clientMessageId,messageId:message.id}));update();}
+function incomingWs(raw){let evt;try{evt=JSON.parse(raw);}catch{return;}if(evt.type==='chat.message')incomingMessage(evt.message);if(evt.type==='message.ack'&&active?.role==='sender'&&evt.kind==='group'){const msg=evt.message;if(!msg?.clientMessageId)return;const s=[...sent.values()].find(x=>x.clientMessageId===msg.clientMessageId);if(s&&!s.acked){s.acked=true;s.ackAt=performance.now();s.ackLocalMs=Date.now();row(entry('ack',s.seq,{messageId:msg.id,clientMessageId:msg.clientMessageId,ackRttMs:Math.round(s.ackAt-s.sendPerf),duplicate:!!evt.duplicate}));update();}}if(evt.type==='system.error'){failures++;warn('Server error: '+evt.text);update();}}
+function readyConnection(protocol){return new Promise((resolve,reject)=>{let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Connection timed out'));}},10000);function ok(ch){if(settled)return;settled=true;clearTimeout(timer);resolve(ch);}function fail(text){if(settled)return;settled=true;clearTimeout(timer);reject(new Error(text));}
+if(protocol==='ws'){
+  const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/user`);
+  socket=ws;ws.onmessage=e=>{try{const v=JSON.parse(e.data);if(v.type==='system.ready')ok(ws);}catch{}incomingWs(e.data);};ws.onerror=()=>{if(!settled)fail('WebSocket connection failed');else warn('WebSocket error');};ws.onclose=()=>{if(armed)warn('WebSocket disconnected; live delivery may be incomplete.');};
+}else{
+  const es=new EventSource('/events/user');channel=es;
+  es.addEventListener('connected',()=>ok(es));
+  es.addEventListener('chat.message',e=>{try{incomingMessage(JSON.parse(e.data));}catch(err){warn('SSE message parse error: '+err.message);}});
+  es.addEventListener('system.error',e=>warn('SSE session error: '+e.data));
+  es.onerror=()=>{if(!settled)fail('SSE connection failed');else warn('SSE disconnected/reconnecting. Check delivery counts.');};
+}
+});}
+function lock(yes){for(const id of ['protocol','role','group','runId','count','interval','newRun'])$(id).disabled=yes;}
+function disarm(){stopped=true;if(active)previousResult={cfg:active,summary:report(),rows:[...records]};armed=false;socket?.close();channel?.close();socket=null;channel=null;active=null;testRun=null;lock(false);$('send').disabled=true;$('stop').disabled=true;$('arm').disabled=false;if(previousResult){$('summary').textContent+='\nDisconnected; previous run can still be exported.';}warn('Disconnected. Previous run results can still be downloaded.');}
+$('disarm').onclick=disarm;
+$('arm').onclick=async()=>{if(armed)return;try{const cfg=chosen();if(cfg.role==='receiver'&&!cfg.runId)throw new Error('Enter the sender run ID.');$('arm').disabled=true;warn('Calibrating clock and opening connection...');clock=await calibrate();active=cfg;resetRecords();await readyConnection(cfg.protocol);armed=true;previousResult=null;lock(true);$('send').disabled=cfg.role!=='sender';$('stop').disabled=true;$('exportCsv').disabled=false;$('exportJson').disabled=false;$('copySummary').disabled=false;warn(`${cfg.role==='sender'?'Sender':'Receiver'} armed · ${cfg.protocol==='ws'?'WebSocket':'HTTP+SSE'} · run ${cfg.runId} · clock RTT ${clock.minRttMs.toFixed(1)} ms. ${cfg.role==='sender'?'Make sure all receivers are armed, then start.':'Leave this page open until the run finishes.'}`);update();}catch(e){warn('Cannot arm: '+e.message);socket?.close();channel?.close();socket=null;channel=null;active=null;$('arm').disabled=false;lock(false);}};
+function report(){if(!active)return null;const seqs=[...received.keys()].sort((a,b)=>a-b);const misses=Array.from({length:active.count},(_,i)=>i+1).filter(n=>!received.has(n));const first=Math.min(...[...received.values()].map(v=>v.at));const last=Math.max(...[...received.values()].map(v=>v.at));const latencyValues=[...received.values()].map(v=>v.latency).filter(v=>Number.isFinite(v)&&v>=0);const stats=C.summarizeLatencies(latencyValues);const sendArray=[...sent.values()];const ackArray=sendArray.filter(s=>s.acked);const acks=ackArray.length;const firstSendMs=sendArray.length?Math.min(...sendArray.map(s=>s.sentLocalMs)):null;const lastSendMs=sendArray.length?Math.max(...sendArray.map(s=>s.sentLocalMs)):null;const lastAckMs=ackArray.length?Math.max(...ackArray.map(s=>s.ackLocalMs)):null;
+return {test:'group-scalability',runId:active.runId,protocol:active.protocol,role:active.role,accountUserId:user.userId,groupId:active.group.id,conversationId:active.group.conversationId,memberCount:active.group.members.length,messageCount:active.count,intervalMs:active.interval,expectedDeliveriesThisReceiver:active.role==='receiver'?active.count:null,expectedDeliveriesAllReceivers:active.count*(active.group.members.length-1),sentCount:sent.size,ackCount:acks,senderSendSpanMs:firstSendMs===null?null:lastSendMs-firstSendMs,senderFirstSendToLastAckMs:firstSendMs===null||lastAckMs===null?null:lastAckMs-firstSendMs,uniqueReceivedCount:received.size,duplicates:duplicateCount,missingSequences:active.role==='receiver'?misses:[],sendFailures:failures,receiverBatchSpanMs:received.size>1?last-first:null,estimatedLatency:stats,clockCalibration:{offsetMs:clock.offsetMs,minRttMs:clock.minRttMs,approxReceiverPlusSenderClockErrorMs:Math.max(0,...[...received.values()].map(v=>v.uncertaintyMs))},note:'Cross-device one-way latency is estimated using HTTP-clock-offset calibration, not a guaranteed precise measurement. Measure with devices in foreground. Sender excludes self; recipients each export CSV. No automated offline replay in this live-delivery test.'};}
+function update(){const data=report();if(!data)return;const summary=[`Run ${data.runId} · ${data.protocol.toUpperCase()} · ${data.role} · user ${data.accountUserId}`,`Group ${data.groupId} · ${data.memberCount} members · 1 sender + ${data.memberCount-1} intended receivers`,`${data.messageCount} planned messages · ${data.intervalMs} ms interval`];if(active.role==='sender'){summary.push(`Sent: ${data.sentCount}/${data.messageCount} · ACKs: ${data.ackCount} · send failures: ${data.sendFailures}`);summary.push(`First-to-last send: ${data.senderSendSpanMs==null?'—':data.senderSendSpanMs+' ms'} · First send to last ACK: ${data.senderFirstSendToLastAckMs==null?'—':data.senderFirstSendToLastAckMs+' ms'}`);}else{summary.push(`Received unique: ${data.uniqueReceivedCount}/${data.messageCount} · missing: ${data.missingSequences.length} · duplicate events: ${data.duplicates}`);summary.push(`Receiver first-to-last span: ${data.receiverBatchSpanMs==null?'—':Math.round(data.receiverBatchSpanMs)+' ms'}`);if(data.estimatedLatency)summary.push(`Estimated one-way latency: avg ${data.estimatedLatency.averageMs.toFixed(1)} ms · P95 ${data.estimatedLatency.p95Ms.toFixed(1)} ms (calibration uncertainty applies)`);}summary.push(`Clock calibration min RTT: ${data.clockCalibration.minRttMs.toFixed(2)} ms`);$('summary').textContent=summary.join('\n');}
+async function postGroup(body){const r=await fetch('/api/groups/messages',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},credentials:'same-origin',body:new URLSearchParams(body)});const text=await r.text();if(!r.ok)throw new Error(`HTTP ${r.status}: ${text.slice(0,160)}`);return JSON.parse(text);}
+function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+$('send').onclick=async()=>{if(!armed||!active||active.role!=='sender'||testRun)return;const cfg=active;if(cfg.protocol==='ws'&&socket?.readyState!==WebSocket.OPEN){warn('WebSocket is disconnected. Re-arm the test.');return;}$('send').disabled=true;$('stop').disabled=false;stopped=false;testRun={startedPerf:performance.now()};const jobs=[];warn('Sending scheduled group messages. Do not switch tabs.');
+for(let seq=1;seq<=cfg.count&&!stopped;seq++){
+  const target=testRun.startedPerf+(seq-1)*cfg.interval;
+  await sleep(Math.max(0,target-performance.now()));
+  if(stopped)break;
+  if(cfg.protocol==='ws'&&socket?.readyState!==WebSocket.OPEN){failures++;warn('WebSocket disconnected during test.');break;}
+  const sendPerf=performance.now();const t=Math.round(Date.now()+clock.offsetMs);
+  const m=C.buildMessage(cfg.runId,seq,cfg.count,t,Math.round(clock.minRttMs));
+  const stat={seq,clientMessageId:m.clientMessageId,sendPerf,sentLocalMs:Date.now(),acked:false};sent.set(seq,stat);
+  row(entry('send',seq,{sentServerMs:t,clientMessageId:m.clientMessageId}));
+  if(cfg.protocol==='ws'){
+    try{socket.send(JSON.stringify({type:'group.send',groupId:cfg.group.id,text:m.text,clientMessageId:m.clientMessageId}));}catch(e){failures++;row(entry('error',seq,{error:e.message}));}
+  }else{
+    const job=postGroup({groupId:cfg.group.id,text:m.text,clientMessageId:m.clientMessageId}).then(r=>{
+      stat.acked=true;stat.ackAt=performance.now();stat.ackLocalMs=Date.now();row(entry('http-ack',seq,{messageId:r.message?.id,clientMessageId:m.clientMessageId,duplicate:!!r.duplicate,ackRttMs:Math.round(stat.ackAt-stat.sendPerf)}));update();
+    }).catch(e=>{failures++;row(entry('error',seq,{clientMessageId:m.clientMessageId,error:e.message}));update();});
+    jobs.push(job);
+  }
+  update();
+}
+await Promise.allSettled(jobs);testRun=null;$('stop').disabled=true;$('send').disabled=false;warn(`Sending finished: ${sent.size}/${cfg.count} attempts. Allow up to 30 seconds for delayed delivery, then export receiver CSVs and JSON summaries.`);update();};
+$('stop').onclick=()=>{stopped=true;warn('Stopping after current scheduled step; already-sent messages cannot be undone.');};
+function saveFile(name,data,type){const link=document.createElement('a');const url=URL.createObjectURL(new Blob([data],{type}));link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('exportCsv').onclick=()=>{const r=active?{cfg:active,rows:records}:previousResult;if(r)saveFile(`gscale-${r.cfg.runId}-${r.cfg.protocol}-${r.cfg.role}-user${user.userId}.csv`,C.toCsv(r.rows,csvColumns),'text/csv;charset=utf-8');};
+$('exportJson').onclick=()=>{const data=active?report():previousResult?.summary;if(data)saveFile(`gscale-${data.runId}-${data.protocol}-${data.role}-user${data.accountUserId}.json`,JSON.stringify(data,null,2),'application/json');};
+$('copySummary').onclick=async()=>{try{await navigator.clipboard.writeText($('summary').textContent);warn('Summary copied.');}catch{warn('Clipboard unavailable on this browser. Use Download summary JSON.');}};
+window.addEventListener('pagehide',()=>{socket?.close();channel?.close();});
+(async()=>{if(!C){warn('Missing group-scalability-core.js');return;}if(!$('runId').value)$('runId').value=freshRun();const query=new URLSearchParams(location.search);if(query.has('run'))$('runId').value=query.get('run');if(query.has('protocol')&&['ws','sse'].includes(query.get('protocol')))$('protocol').value=query.get('protocol');if(query.has('role')&&['sender','receiver'].includes(query.get('role')))$('role').value=query.get('role');try{await checkLogin();if(query.has('groupId')&&groups.some(g=>String(g.id)===query.get('groupId'))){$('group').value=query.get('groupId');showGroup();}}catch(e){warn(e.message);}})();
+</script>
+</main></body>
+</html>

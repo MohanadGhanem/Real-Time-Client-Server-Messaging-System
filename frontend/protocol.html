@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0012">
+  <title>Linkline · Choose connection</title>
+  <link rel="stylesheet" href="/chat.css">
+</head>
+<body class="entry-body">
+  <main class="mode-shell" aria-label="Choose communication mode">
+    <div class="entry-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M7 10h10M7 14h7"/><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 2-2Z"/></svg>
+      </span>
+      <span>Linkline</span>
+    </div>
+    <h1>Choose your connection</h1>
+    <p class="mode-subhead">Select how you want to send and receive messages.</p>
+    <div class="mode-cards">
+      <button type="button" id="chooseWs" class="mode-card">
+        <span class="mode-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h5l3-7 4 14 3-7h2"/></svg></span>
+        <span class="mode-card-copy"><strong>WebSocket</strong><span>Live, two-way connection</span></span>
+        <span class="mode-arrow" aria-hidden="true">→</span>
+      </button>
+      <button type="button" id="chooseSse" class="mode-card">
+        <span class="mode-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 5h10M4 10h16M4 15h13M4 20h8"/></svg></span>
+        <span class="mode-card-copy"><strong>HTTP + SSE</strong><span>HTTP sending, live event updates</span></span>
+        <span class="mode-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+    <p id="modeError" class="form-error" role="alert" aria-live="polite"></p>
+  </main>
+  <script>
+  (async () => {
+    const err = document.getElementById('modeError');
+    try {
+      const response = await fetch('/api/auth/me', {credentials:'same-origin',cache:'no-store'});
+      if (!response.ok) { location.replace('/login.html'); return; }
+    } catch (error) {
+      err.textContent = 'Could not reach the server. Refresh and try again.';
+      return;
+    }
+    document.getElementById('chooseWs').onclick = () => { location.href = '/chat.html?mode=ws'; };
+    document.getElementById('chooseSse').onclick = () => { location.href = '/chat.html?mode=sse'; };
+  })();
+  </script>
+</body>
+</html>

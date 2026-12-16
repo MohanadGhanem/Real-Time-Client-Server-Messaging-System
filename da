@@ -1,0 +1,26 @@
+warning: in the working copy of 'src/csen503/http/HttpApi.java', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/src/csen503/http/HttpApi.java b/src/csen503/http/HttpApi.java[m
+[1mindex 3f20f0e..ff7ea43 100644[m
+[1m--- a/src/csen503/http/HttpApi.java[m
+[1m+++ b/src/csen503/http/HttpApi.java[m
+[36m@@ -55,9 +55,20 @@[m [mpublic final class HttpApi {[m
+         config.routes.get("/sse-test.html",ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));[m
+         config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));[m
+         config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html", "text/html; charset=UTF-8"));[m
+[32m+[m[32m        config.routes.get("/group-scalability-test.html", ctx -> serveFile(ctx, "group-scalability-test.html", "text/html; charset=UTF-8"));[m
+[32m+[m[32m        config.routes.get("/group-scalability-core.js", ctx -> serveFile(ctx, "group-scalability-core.js", "text/javascript; charset=UTF-8"));[m
+[32m+[m[32m        config.routes.get("/api/benchmark/clock", this::benchmarkClock);[m
+         config.routes.get("/ws-users-test.html",ctx -> serveFile(ctx, "ws-users-test.html", "text/html; charset=UTF-8"));[m
+     }[m
+ [m
+[32m+[m[32m    /** Short-lived clock sample for comparing delivery times on different phones.[m
+[32m+[m[32m     * Not a security token or authoritative clock synchronization protocol. */[m
+[32m+[m[32m    private void benchmarkClock(Context ctx) {[m
+[32m+[m[32m        noCache(ctx);[m
+[32m+[m[32m        ctx.contentType("application/json; charset=UTF-8")[m
+[32m+[m[32m           .result("{\"serverEpochMs\":" + System.currentTimeMillis() + "}");[m
+[32m+[m[32m    }[m
+[32m+[m
+     private static void serveFile(Context ctx, String filename, String type) throws IOException {[m
+         Path file = Path.of("frontend", filename);[m
+         if (!Files.isRegularFile(file)) {[m

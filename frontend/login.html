@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0012">
+  <title>Linkline · Log in or register</title>
+  <link rel="stylesheet" href="/chat.css">
+</head>
+<body class="entry-body">
+  <a class="metrics-login-link" href="/monitoring.html" title="Open server metrics dashboard" aria-label="Open server metrics dashboard">Metrics <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V12M10 19V5M16 19v-8M22 19V8"/></svg></a>
+  <main class="entry-shell" aria-label="Sign in or create an account">
+    <section class="entry-panel">
+      <div class="entry-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M7 10h10M7 14h7"/><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 2-2Z"/></svg>
+        </span>
+        <span>Linkline</span>
+      </div>
+      <h1 id="formHeading">Log in</h1>
+      <p class="subhead" id="formSubhead">Sign in to continue your conversations.</p>
+      <div class="segmented" role="group" aria-label="Account mode">
+        <button id="loginTab" type="button" class="active" aria-pressed="true">Log in</button>
+        <button id="registerTab" type="button" aria-pressed="false">Register</button>
+      </div>
+      <form id="accountForm" class="entry-form">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" autocomplete="username" maxlength="32" required placeholder="Your username">
+        </div>
+        <div class="field" id="displayNameField" hidden>
+          <label for="displayName">Display name</label>
+          <input id="displayName" name="displayName" autocomplete="nickname" maxlength="24" placeholder="Name shown to others">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" name="password" autocomplete="current-password" minlength="6" maxlength="72" required placeholder="At least 6 characters">
+        </div>
+        <div class="field" id="confirmPasswordField" hidden>
+          <label for="confirmPassword">Confirm password</label>
+          <input id="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" placeholder="Enter your password again">
+        </div>
+        <div class="form-error" id="accountError" role="alert" aria-live="polite"></div>
+        <button id="submitAccount" type="submit" class="btn btn-primary">Log in</button>
+      </form>
+    </section>
+  </main>
+  <script src="/auth.js" defer></script>
+</body>
+</html>
