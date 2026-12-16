@@ -61,6 +61,7 @@ public final class HttpApi {
         config.routes.get("/sse-test.html",ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));
         config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/group-performance-test.html",ctx -> serveFile(ctx, "group-performance-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/group-scalability-test.html", ctx -> serveFile(ctx, "group-scalability-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/group-scalability-core.js", ctx -> serveFile(ctx, "group-scalability-core.js", "text/javascript; charset=UTF-8"));
         config.routes.get("/api/benchmark/clock", this::benchmarkClock);
