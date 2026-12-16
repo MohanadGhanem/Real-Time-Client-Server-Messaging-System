@@ -1,174 +1,97 @@
-> **15 December 2026 integration update:** SQL Server storage and Student 4's authentication are now wired into `Main.java` in this integration branch. SQL Server is the default; see [SQL Server + authentication integration guide](docs/STUDENT1_SQLSERVER_AUTH_INTEGRATION.md). The old in-memory test mode is available only with `CSEN503_STORAGE=memory`. A live SQL Server test and four-phone demonstration are still required before calling the integration complete.
+## Running Linkline locally (Windows)
 
-# Student 1 — Step 4: Private + Group WebSocket Routing
+Linkline is a Java/Javalin real-time messaging application with WebSocket and HTTP + Server-Sent Events (SSE) modes. Both use the same SQL Server database, authentication and chat history. The frontend is served by the Java application; no separate frontend server is required.
 
-**New:** User-ID-to-session routing, private message delivery, Student 3 group
-live delivery, bounded asynchronous sends, and a three-browser test page.
-Existing HTTP endpoints and the old `/ws` public demo remain available.
+### 1. Prerequisites
 
-- Open **http://localhost:8080/ws-users-test.html** after running ` .\run.bat `.
-- Automated test (Windows): ` .\test-user-routing.bat ` (31 new checks).
-- Full manual test and JSON contract: [`docs/STUDENT1_STEP4_USER_ROUTING.md`](docs/STUDENT1_STEP4_USER_ROUTING.md).
-- **Security:** `/ws/user?userId=...` uses client-chosen TEST identities only;
-  real authentication from Student 4 is still required. Message and group
-  storage is still in memory.
+- [JDK 21](https://learn.microsoft.com/en-us/java/openjdk/download) (recommended development version).
+- [Apache Maven](https://maven.apache.org/download.cgi), available on `PATH`.
+- [Microsoft SQL Server](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) (Express is sufficient for local use).
+- [SQL Server Management Studio (SSMS)](https://learn.microsoft.com/en-us/ssms/install/install) or another SQL Server client to apply the schema.
+- [Git](https://git-scm.com/downloads) if cloning the repository, and a web browser.
+- Internet access on the first Maven build to download dependencies.
 
----
-
-# CSEN 503 — Student 1: Multi-client WebSocket milestone
-
-This is the **previous Student 1 Javalin foundation, edited in place** to add a connection manager and a working, multi-client **public-room WebSocket demonstration**. It does not replace the other students' services. It keeps all existing HTTP routes and the original Campus Chat frontend.
-
-## What's new in this milestone
-
-| File | Change |
-| --- | --- |
-| `src/csen503/websocket/ConnectionManager.java` | **NEW:** Concurrent connection map keyed by unique WebSocket session ID; broadcast, send to one session, remove disconnected/failed connections. |
-| `src/csen503/websocket/WebSocketHandler.java` | **UPDATED:** Register each client at `/ws`, save messages via existing `ChatService`, broadcast the resulting JSON to all WebSocket clients, and unregister on close/error. |
-| `src/csen503/Main.java` | **UPDATED:** Create one `ConnectionManager` and provide it and the existing `ChatService` to `WebSocketHandler`. |
-| `frontend/ws-test.html` | **UPDATED:** A real two-client test page with display names and live message log. |
-| `src/csen503/ConnectionManagerSelfTest.java` | **NEW:** Tests connection tracking, broadcast, targeted send, disconnect cleanup, and failed connection removal without a running server. |
-| `test-connections.bat`, `test-connections.sh` | **NEW:** Run the connection manager test. |
-| `docs/STUDENT1_WEBSOCKET_HANDOFF.md` | **NEW:** Explained runtime flow, JSON example, student ownership, and limitations. |
-| `pom.xml` | Version label updated. Javalin dependency stays at 7.3.0. |
-
-**Unchanged:** `HttpApi`, `ChatService`, `ChatOperations`, `ChatMessage`, `MessageRepository`, `InMemoryMessageRepository`, `GroupChatService`, `PendingGroupChatService`, original `frontend/index.html`, `frontend/app.js`, and `frontend/style.css`. Student 2, 3 and 4 handoff documents remain present.
-
-## Requirements
-
-- JDK 17+ (`java -version`)
-- Maven (`mvn -version`)
-- First run needs internet to fetch Maven dependencies
-
-## Run on Windows
-
-In the extracted project folder containing `pom.xml`:
+Verify Java and Maven in PowerShell:
 
 ```powershell
+java -version
+javac -version
+mvn -version
+```
+
+### 2. Get the project
+
+After the final version has been merged into `main`, clone it:
+
+```powershell
+git clone https://github.com/MohanadGhanem/Real-Time-Client-Server-Messaging-System.git
+cd Real-Time-Client-Server-Messaging-System
+```
+
+If you already have the final project folder, open PowerShell in its root (the folder containing `pom.xml` and `run.bat`). Do not initialize a new Git repository inside an existing clone.
+
+### 3. Set up SQL Server (first run only)
+
+1. Install and start the local SQL Server instance. Enable SQL Server and Windows authentication (Mixed Mode) if using a SQL login.
+2. In SQL Server Configuration Manager, enable TCP/IP for that instance. Configure a fixed TCP port (for example, `1433`) and restart the SQL Server service if settings were changed.
+3. Connect through SSMS. Inspect `database/schema.sql` and create/select the database it expects before running the script. Apply the schema to a new database; do not reset an existing database containing messages unless you intend to delete its data.
+4. Create a SQL login and grant it access to the application database with the permissions required by the application. Do not use or share administrator credentials for ordinary application operation.
+
+### 4. Configure the database connection
+
+Run these commands in PowerShell from the project root. Replace the database name, port, username and password with your local SQL Server settings. `network` and `1433` below are examples, not required names or ports.
+
+```powershell
+$env:CSEN503_STORAGE = "sqlserver"
+$env:CSEN503_DB_URL = "jdbc:sqlserver://127.0.0.1:1433;databaseName=network;encrypt=true;trustServerCertificate=true"
+$env:CSEN503_DB_USER = "YOUR_SQL_USERNAME"
+$env:CSEN503_DB_PASSWORD = "YOUR_SQL_PASSWORD"
+```
+
+Keep real credentials out of source code, Git, screenshots and shared documents. These environment variables apply to the current PowerShell session; configure them again if you open a new session. The example certificate setting is intended for local development only.
+
+### 5. Build and start the application
+
+In the same PowerShell session:
+
+```powershell
+mvn clean compile
 .\run.bat
 ```
 
-Or:
+The build should report `BUILD SUCCESS`. Keep the server terminal running and open [http://localhost:8080/](http://localhost:8080/) in your browser. Register an application account or log in, choose WebSocket or HTTP + SSE, and open or create a conversation. Press `Ctrl+C` in the server terminal to stop it.
 
-```powershell
-mvn compile exec:java -Dexec.mainClass=csen503.Main
-```
+### 6. Test with multiple devices or browser profiles
 
-The server listens on `0.0.0.0:8080` by default. If port 8080 is taken, run `.\run.bat 8090`.
+- On the server laptop, use `http://localhost:8080/`.
+- On other devices connected to the same trusted Wi-Fi/LAN, run `ipconfig` on the server laptop to find its LAN IPv4 address, then open `http://<LAN-IP>:8080/` on the other devices. Do not use `localhost` on those devices.
+- Allow incoming TCP port 8080 through Windows Firewall on the private network if necessary. Do not expose SQL Server to the client devices or the public Internet.
+- Register/log in as distinct users on separate browser profiles, browsers or devices. Tabs in a single profile share the same login cookie.
+- Verify private and group messages across WebSocket and HTTP + SSE, and check that messages persist after restarting the Java server and logging in again.
 
-### Test using two browsers
+### 7. Test pages and developer checks
 
-1. Open **http://localhost:8080/ws-test.html** in **Browser A**.
-2. Use name `Student A`, click **Connect / Reconnect** if not already connected.
-3. Open the same URL in **Browser B**, using a second browser window/tab, and connect with name `Student B`.
-4. In A, type `Hello` and click **Send to all connected clients**.
-5. Both A and B should display `Student A: Hello (id 1)` without refreshing.
-6. In B, type `Hi A`; both should display `Student B: Hi A (id 2)`.
-7. Close Browser B. A should keep working, and the server should show fewer active connections.
-8. You can also open the page on two phones using `http://YOUR_LAPTOP_LAN_IP:8080/ws-test.html`, subject to Wi-Fi/Ethernet routing and Windows firewall rules.
+| Page | URL |
+| --- | --- |
+| Main application | `http://localhost:8080/` |
+| WebSocket chat | `http://localhost:8080/chat.html?mode=ws` |
+| HTTP + SSE chat | `http://localhost:8080/chat.html?mode=sse` |
+| WebSocket demo | `http://localhost:8080/ws-test.html` |
+| SSE demo | `http://localhost:8080/sse-test.html` |
+| Performance benchmark | `http://localhost:8080/performance-test.html` |
+| Group scalability benchmark | `http://localhost:8080/group-scalability-test.html` |
 
-The original **http://localhost:8080/** still uses HTTP POST and GET polling. WebSocket messages are saved to the *same in-memory repository*, so they also appear on the old page when it polls. **HTTP-posted messages do not yet trigger immediate WebSocket broadcasts.**
+The demo pages are not substitutes for authenticated private/group chat testing. If running the SQL integration test, use a disposable development database only and set `CSEN503_SQL_TEST_CONFIRM=development` before invoking `test-sqlserver.bat`.
 
-### Test the connection manager independently
+### Troubleshooting
 
-```powershell
-.\test-connections.bat
-```
+| Problem | What to check |
+| --- | --- |
+| `java` or `mvn` not recognized | Install the tools and configure `JAVA_HOME` / `PATH`; reopen PowerShell. |
+| SQL connection refused | SQL Server service, TCP/IP settings, port and JDBC URL. |
+| SQL login failed | SQL login, password, Mixed Mode and database permissions. |
+| Missing SQL tables | Apply `database/schema.sql` to the correct database. |
+| Port 8080 already in use | Stop the other application using the port. |
+| Other devices cannot connect | LAN IPv4 address, Wi-Fi routing and private-network firewall rules. |
 
-Expected:
-
-```text
-PASS: connection registration, broadcast, direct send, disconnect and cleanup
-```
-
-Also run `.\test-architecture.bat` to check the original service/repository architecture.
-
-## WebSocket protocol for this *temporary demo*
-
-Connect using:
-
-```text
-ws://localhost:8080/ws?name=Student%20A
-```
-
-The browser sends **plain text** such as `Hello`. Java validates and saves it using `ChatService.sendDemoMessage`, then sends a JSON message to all WebSocket clients:
-
-```json
-{
-  "type": "chat.message",
-  "message": {
-    "id": 1,
-    "conversationId": 1,
-    "sender": "Student A",
-    "text": "Hello",
-    "createdAt": "2026-12-05T17:00:00Z"
-  }
-}
-```
-
-On successful connection the server sends `{"type":"system.ready","text":"Connected to shared WebSocket demo"}`.
-For invalid message text it sends `{"type":"system.error","text":"..."}`.
-
-**Note:** Final project messaging will likely use a shared JSON send format (`type`, `conversationId`, `clientMessageId`, `content`) and authenticated user IDs rather than trusting a nickname in the URL. Do not treat the temporary demo protocol as the final API contract.
-
-## Key design decisions
-
-- One Javalin app and port for all HTTP/WebSocket endpoints.
-- `Main` creates the shared `ChatService`, repository, and `ConnectionManager` once.
-- `ConnectionManager` maps a unique connection ID to a nickname and a function capable of sending text over that socket. Multiple tabs may use the same nickname.
-- `ConcurrentHashMap` safely handles register/unregister from different client threads.
-- Calls to each client's sender are synchronized to avoid overlapping sends to one connection.
-- A failing or closed connection gets removed from the map. One client's disconnect doesn't break others.
-- `WebSocketHandler` uses the shared `ChatService` and **does not directly edit the repository**.
-
-## Limitations — still remaining for Student 1 and teammates
-
-- All WebSocket clients share one **public demo** conversation; messages go to every connected WebSocket client, not specific recipients.
-- The browser sends only plain text and supplies an **unauthenticated nickname** in the WebSocket URL.
-- No Python/SQLite database; memory is lost on server restart.
-- No offline replay, sequence/catch-up protocol, idempotency keys, private/group authorization or automatic reconnection.
-- HTTP+SSE will be developed by Student 2; group routing and offline sync by Student 3; Python+SQL service by Student 4.
-- For now, run only on a trusted LAN, not a publicly exposed Internet server.
-
-## Integrate into your GitHub repo
-
-**Do not `git init` in this extracted folder or push it separately.** Your real Git repository is the existing `Real-Time-Client-Server-Messaging-System` clone.
-
-1. In the cloned repo, ensure the latest `main` changes are integrated into `student1-server` and `git status` is clean.
-2. Copy these **changed files** into the matching paths inside that repo:
-   - `src/csen503/websocket/ConnectionManager.java` (new)
-   - `src/csen503/websocket/WebSocketHandler.java` (replace)
-   - `src/csen503/Main.java` (replace; review changes if shared)
-   - `frontend/ws-test.html` (replace)
-   - `src/csen503/ConnectionManagerSelfTest.java` (new)
-   - `test-connections.bat`, `test-connections.sh` (new)
-   - `docs/STUDENT1_WEBSOCKET_HANDOFF.md` (new)
-   - `README.md` (optional documentation update)
-   - `pom.xml` (optional version label update)
-3. Do **not** overwrite other students' changes to `HttpApi.java`, `ChatService.java` or `frontend/app.js`; none were needed for this milestone.
-4. Run the tests and confirm the browser demo works before pushing.
-
-```powershell
-git switch student1-server
-git status
-git add src/csen503/Main.java src/csen503/websocket/ src/csen503/ConnectionManagerSelfTest.java frontend/ws-test.html docs/STUDENT1_WEBSOCKET_HANDOFF.md test-connections.bat test-connections.sh README.md pom.xml
-git commit -m "Student 1: Track WebSocket clients and broadcast demo messages"
-git push origin student1-server
-```
-
-Make a GitHub Pull Request from `student1-server` into `main`, review and merge.
-
-References: https://javalin.io/documentation
-
-
-## Frontend handoff (Student 3)
-
-The authenticated private conversation-list and history endpoints are documented alongside
-the two proposed protocol-specific frontend pages in
-[`docs/STUDENT3_FRONTEND_API_HANDOFF.md`](docs/STUDENT3_FRONTEND_API_HANDOFF.md).
-
-Run `test-private-history.bat` (Windows) or `sh test-private-history.sh` (Unix)
-for standalone service/authorization checks; `test-sqlserver.bat` must also be run
-on a **disposable development SQL Server database** after setting
-`CSEN503_SQL_TEST_CONFIRM=development`. Existing public `ws-test.html` / `sse-test.html`
-are **demo pages**, not the new authenticated chat frontend.
+For subsequent runs, start SQL Server, configure the four environment variables in the terminal, run `.\run.bat` and open the application URL. A fresh schema installation is not needed each time.

@@ -1,0 +1,23 @@
+ .gitignore                                         |   4 [32m+[m
+ README.md                                          |   2 [32m+[m
+ docs/STUDENT1_SQLSERVER_AUTH_INTEGRATION.md        |  87 [32m++++++++++++[m
+ frontend/ws-users-test.html                        |  62 [32m+++++++[m[31m--[m
+ src/csen503/AuthenticatedGroupRouteSelfTest.java   |  40 [32m++++++[m
+ src/csen503/Main.java                              |  81 [32m+++++++[m[31m----[m
+ src/csen503/SqlServerIntegrationSelfTest.java      | 152 [32m+++++++++++++++++++++[m
+ src/csen503/auth/AuthContractSelfTest.java         |  39 [32m++++++[m
+ src/csen503/auth/AuthenticatedRequest.java         |  30 [32m++++[m
+ src/csen503/auth/LiveSessionRegistry.java          |  63 [32m+++++++++[m
+ src/csen503/http/AuthHttpApi.java                  |  13 [32m+[m[31m-[m
+ src/csen503/http/GroupApiHandler.java              |  10 [32m++[m
+ src/csen503/http/GroupHttpApi.java                 |  35 [32m++++[m[31m-[m
+ src/csen503/http/PrivateHttpApi.java               |  31 [32m++++[m[31m-[m
+ src/csen503/http/SseHandler.java                   |  94 [32m+++++++++[m[31m----[m
+ src/csen503/repository/sqlserver/Database.java     |  50 [32m+++++++[m
+ .../repository/sqlserver/DatabaseVerifier.java     |  68 [32m+++++++++[m
+ src/csen503/repository/sqlserver/database.java     |   3 [32m+[m[31m-[m
+ src/csen503/websocket/ConnectionManager.java       |   4 [32m+[m[31m-[m
+ src/csen503/websocket/WebSocketHandler.java        | 112 [32m++++++++++++[m[31m---[m
+ test-sqlserver.bat                                 |   9 [32m++[m
+ test-sqlserver.sh                                  |   8 [32m++[m
+ 22 files changed, 901 insertions(+), 96 deletions(-)

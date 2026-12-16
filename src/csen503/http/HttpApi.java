@@ -47,7 +47,13 @@ public final class HttpApi {
         config.routes.get("/hello", ctx -> text(ctx, 200, "Hello from Java!"));
         config.routes.get("/api/messages", this::listMessages);
         config.routes.post("/api/messages", this::sendMessage);
-        config.routes.get("/", ctx -> serveFile(ctx, "index.html", "text/html; charset=UTF-8"));
+        config.routes.get("/", ctx -> serveFile(ctx, "login.html", "text/html; charset=UTF-8"));
+        config.routes.get("/login.html", ctx -> serveFile(ctx, "login.html", "text/html; charset=UTF-8"));
+        config.routes.get("/protocol.html", ctx -> serveFile(ctx, "protocol.html", "text/html; charset=UTF-8"));
+        config.routes.get("/chat.html", ctx -> serveFile(ctx, "chat.html", "text/html; charset=UTF-8"));
+        config.routes.get("/chat.css", ctx -> serveFile(ctx, "chat.css", "text/css; charset=UTF-8"));
+        config.routes.get("/chat.js", ctx -> serveFile(ctx, "chat.js", "text/javascript; charset=UTF-8"));
+        config.routes.get("/auth.js", ctx -> serveFile(ctx, "auth.js", "text/javascript; charset=UTF-8"));
         config.routes.get("/index.html", ctx -> serveFile(ctx, "index.html", "text/html; charset=UTF-8"));
         config.routes.get("/style.css", ctx -> serveFile(ctx, "style.css", "text/css; charset=UTF-8"));
         config.routes.get("/app.js", ctx -> serveFile(ctx, "app.js", "text/javascript; charset=UTF-8"));
@@ -55,7 +61,18 @@ public final class HttpApi {
         config.routes.get("/sse-test.html",ctx -> serveFile(ctx, "sse-test.html", "text/html; charset=UTF-8"));
         config.routes.get("/monitoring.html",ctx -> serveFile(ctx, "monitoring.html", "text/html; charset=UTF-8"));
         config.routes.get("/performance-test.html",ctx -> serveFile(ctx, "performance-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/group-scalability-test.html", ctx -> serveFile(ctx, "group-scalability-test.html", "text/html; charset=UTF-8"));
+        config.routes.get("/group-scalability-core.js", ctx -> serveFile(ctx, "group-scalability-core.js", "text/javascript; charset=UTF-8"));
+        config.routes.get("/api/benchmark/clock", this::benchmarkClock);
         config.routes.get("/ws-users-test.html",ctx -> serveFile(ctx, "ws-users-test.html", "text/html; charset=UTF-8"));
+    }
+
+    /** Short-lived clock sample for comparing delivery times on different phones.
+     * Not a security token or authoritative clock synchronization protocol. */
+    private void benchmarkClock(Context ctx) {
+        noCache(ctx);
+        ctx.contentType("application/json; charset=UTF-8")
+           .result("{\"serverEpochMs\":" + System.currentTimeMillis() + "}");
     }
 
     private static void serveFile(Context ctx, String filename, String type) throws IOException {
